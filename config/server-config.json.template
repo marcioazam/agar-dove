@@ -1,0 +1,29 @@
+{
+  "server": {
+    "port": 7777,
+    "maxConnections": 100,
+    "tickRate": 20,
+    "maxInputsPerSecond": 60
+  },
+  "world": {
+    "width": 3000,
+    "height": 3000,
+    "pelletCount": 5000
+  },
+  "spatial": {
+    "cellSize": 100
+  },
+  "aoi": {
+    "radius": 600
+  },
+  "gameplay": {
+    "baseMass": 10.0,
+    "baseSpeed": 200.0,
+    "pelletMass": 1.0
+  },
+  "logging": {
+    "level": "INFO",
+    "format": "json",
+    "file": "server.log"
+  }
+}

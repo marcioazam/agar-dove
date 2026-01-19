@@ -1,0 +1,59 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Compiled binaries
+agar-lite-server
+agar-tests
+*.exe
+
+# Object files
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.dylib
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+!CMakeLists.txt
+
+# Testing artifacts
+Testing/
+CTestTestfile.cmake
+
+# Package files
+*.deb
+*.rpm
+*.tar.gz
+*.zip
+
+# Log files
+*.log
+
+# Configuration files (may contain sensitive data)
+config.json
+config.ini
+server.conf
+
+# Core dumps
+core
+core.*
+
+# Temporary files
+.tmp/
+temp/
