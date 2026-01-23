@@ -100,6 +100,14 @@ public:
     explicit operator bool() const noexcept {
         return is_ok();
     }
+
+    // Compatibility aliases
+    bool isSuccess() const noexcept { return is_ok(); }
+    const E& getError() const { return error(); }
+
+    // Static factory methods for compatibility
+    static Result success(T value) { return Result(std::move(value)); }
+    static Result failure(E err) { return Result(std::move(err)); }
 };
 
 /**
@@ -153,6 +161,14 @@ public:
     explicit operator bool() const noexcept {
         return is_ok();
     }
+
+    // Compatibility aliases
+    bool isSuccess() const noexcept { return is_ok(); }
+    const E& getError() const { return error(); }
+
+    // Static factory methods for compatibility
+    static Result success() { return Result(); }
+    static Result failure(E err) { return Result(std::move(err)); }
 };
 
 /**

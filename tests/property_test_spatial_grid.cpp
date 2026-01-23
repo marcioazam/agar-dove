@@ -15,9 +15,9 @@
 
 #include <catch2/catch_all.hpp>
 #include <rapidcheck.h>
-#include "../shared/spatial_grid.hpp"
-#include "../shared/entity.hpp"
-#include "../shared/math.hpp"
+#include "../src/spatial/grid/spatial_grid.hpp"
+#include "../src/core/entities/entity.hpp"
+#include "../include/agar_server/math_utils.hpp"
 #include <cmath>
 #include <memory>
 #include <vector>

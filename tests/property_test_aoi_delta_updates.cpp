@@ -11,11 +11,11 @@
 
 #include <catch2/catch_all.hpp>
 #include <rapidcheck.h>
-#include "../shared/aoi_manager.hpp"
-#include "../shared/world.hpp"
-#include "../shared/spatial_grid.hpp"
-#include "../shared/entity.hpp"
-#include "../shared/math.hpp"
+#include "../src/spatial/aoi/aoi_manager.hpp"
+#include "../src/core/world/world.hpp"
+#include "../src/spatial/grid/spatial_grid.hpp"
+#include "../src/core/entities/entity.hpp"
+#include "../include/agar_server/math_utils.hpp"
 #include <vector>
 #include <cmath>
 #include <algorithm>

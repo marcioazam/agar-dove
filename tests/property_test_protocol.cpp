@@ -12,7 +12,7 @@
 
 #include <catch2/catch_all.hpp>
 #include <rapidcheck.h>
-#include "../shared/protocol.hpp"
+#include "../src/network/protocol/protocol.hpp"
 #include <vector>
 #include <cstring>
 #include <limits>

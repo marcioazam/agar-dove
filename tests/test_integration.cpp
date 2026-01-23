@@ -6,11 +6,11 @@
  * and state synchronization across the complete server system.
  */
 
-#include "../shared/world.hpp"
-#include "../shared/aoi_manager.hpp"
-#include "../shared/game_tick.hpp"
-#include "../shared/network.hpp"
-#include "../shared/server_config.hpp"
+#include "../src/core/world/world.hpp"
+#include "../src/spatial/aoi/aoi_manager.hpp"
+#include "../src/core/game_tick/game_tick.hpp"
+#include "../src/network/server/network.hpp"
+#include "../src/config/server_config.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <boost/asio.hpp>
 #include <chrono>

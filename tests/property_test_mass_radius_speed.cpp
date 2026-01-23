@@ -14,8 +14,8 @@
 
 #include <catch2/catch_all.hpp>
 #include <rapidcheck.h>
-#include "../shared/entity.hpp"
-#include "../shared/math.hpp"
+#include "../src/core/entities/entity.hpp"
+#include "../include/agar_server/math_utils.hpp"
 #include <cmath>
 #include <limits>
 

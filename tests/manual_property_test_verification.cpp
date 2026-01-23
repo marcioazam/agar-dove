@@ -6,8 +6,8 @@
  * to ensure correctness before running the full property test suite.
  */
 
-#include "../shared/spatial_grid.hpp"
-#include "../shared/entity.hpp"
+#include "../src/spatial/grid/spatial_grid.hpp"
+#include "../src/core/entities/entity.hpp"
 #include <iostream>
 #include <memory>
 #include <cassert>

@@ -10,8 +10,8 @@
  * correctness for collision detection and AOI calculations.
  */
 
-#include "../shared/spatial_grid.hpp"
-#include "../shared/entity.hpp"
+#include "../src/spatial/grid/spatial_grid.hpp"
+#include "../src/core/entities/entity.hpp"
 #include <iostream>
 #include <memory>
 #include <vector>

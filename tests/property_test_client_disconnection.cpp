@@ -13,7 +13,7 @@
 
 #include <catch2/catch_all.hpp>
 #include <rapidcheck.h>
-#include "../shared/network.hpp"
+#include "../src/network/server/network.hpp"
 #include <vector>
 #include <memory>
 #include <unordered_set>

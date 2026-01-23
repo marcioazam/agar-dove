@@ -1,0 +1,10 @@
+^C:\USERS\MARCI\SOURCE\REPOS\AGAR-DOVE\BUILD2\CMAKEFILES\C81BFB6AA0B46874318E26D69F7F9286\GENERATE.STAMP.RULE
+setlocal
+"C:\Program Files\CMake\bin\cmake.exe" -SC:/Users/marci/source/repos/agar-dove -BC:/Users/marci/source/repos/agar-dove/build2 --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file C:/Users/marci/source/repos/agar-dove/build2/agar-lite.slnx
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

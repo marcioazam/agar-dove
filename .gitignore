@@ -1,28 +1,12 @@
-# Build directories
+# Build artifacts
 build/
-cmake-build-*/
-out/
-
-# IDE files
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# Compiled binaries
-agar-lite-server
-agar-tests
+bin/
+lib/
 *.exe
-
-# Object files
-*.o
-*.obj
-*.a
-*.lib
-*.so
 *.dll
+*.so
 *.dylib
+*.a
 
 # CMake generated files
 CMakeCache.txt
@@ -32,28 +16,71 @@ Makefile
 *.cmake
 !CMakeLists.txt
 
-# Testing artifacts
-Testing/
-CTestTestfile.cmake
+# IDE files
+.vscode/
+.vs/
+*.vcxproj*
+*.sln
+*.user
+*.suo
+*.ncb
+*.aps
+*.plg
+*.opt
+*.clw
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.idb
+*.pch
 
-# Package files
-*.deb
-*.rpm
-*.tar.gz
-*.zip
+# Code::Blocks
+*.cbp
+*.layout
+*.depend
 
-# Log files
-*.log
+# CLion
+.idea/
+cmake-build-*/
 
-# Configuration files (may contain sensitive data)
-config.json
-config.ini
-server.conf
+# Qt Creator
+*.pro.user*
+*.qbs.user*
+*.qmlproject.user*
 
-# Core dumps
-core
-core.*
+# Xcode
+*.xcodeproj/
+*.xcworkspace/
 
 # Temporary files
-.tmp/
-temp/
+*~
+*.tmp
+*.temp
+*.swp
+*.swo
+*.bak
+*.orig
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Logs
+*.log
+
+# Package managers
+conan.lock
+vcpkg_installed/
+
+# Test results
+test_results/
+coverage/
+*.gcov
+*.gcda
+*.gcno

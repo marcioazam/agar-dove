@@ -6,7 +6,7 @@
  * the mathematical correctness of the Vec2 implementation.
  */
 
-#include "../shared/math.hpp"
+#include "../include/agar_server/math_utils.hpp"
 #include <iostream>
 #include <cassert>
 #include <cmath>

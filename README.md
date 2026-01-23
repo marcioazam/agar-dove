@@ -1,165 +1,313 @@
-# Agar-lite Server
+# Agar-lite Multiplayer Client
 
-A high-performance multiplayer real-time game server built with C++20 that manages a 2D world where players control circular entities that consume pellets to grow.
+A high-performance C++20 desktop client for the Agar-lite multiplayer game. This client connects to an authoritative game server to provide real-time multiplayer gameplay with smooth entity interpolation, optimized rendering, and comprehensive error handling.
 
 ## Features
 
-- **High Performance**: Server-authoritative architecture with 20 Hz tick rate
-- **Spatial Optimization**: Uniform grid-based spatial partitioning for efficient collision detection
-- **Network Optimization**: Area of Interest (AOI) system with delta updates
-- **Scalable**: Handles thousands of entities and multiple concurrent players
-- **Robust**: Comprehensive input validation and error handling
-- **Testable**: Dual testing approach with unit tests and property-based tests
+- **Real-time Multiplayer**: Connect to game servers for live multiplayer gameplay
+- **Smooth Interpolation**: Client-side entity interpolation for fluid movement
+- **High Performance**: 60 FPS rendering with performance monitoring and optimization
+- **Robust Networking**: Reliable TCP networking with comprehensive error handling
+- **Cross-Platform**: Supports Windows and Linux (Ubuntu/Debian)
+- **Modern C++**: Built with C++20 features and best practices
 
-## Requirements
+## System Requirements
 
-- **C++20** compatible compiler (GCC 10+, Clang 12+, MSVC 2019+)
-- **CMake 3.20** or higher
-- **Boost.Asio** (system component)
-- **Catch2** (for testing, automatically downloaded if not found)
-- **RapidCheck** (for property-based testing, automatically downloaded if not found)
+### Minimum Requirements
+- **OS**: Windows 10/11 or Ubuntu 18.04+ / Debian 10+
+- **CPU**: Dual-core 2.0 GHz processor
+- **Memory**: 512 MB RAM
+- **Graphics**: DirectX 11 compatible or OpenGL 3.0 support
+- **Network**: Broadband internet connection
 
-## Building
+### Recommended Requirements
+- **OS**: Windows 11 or Ubuntu 22.04+ / Debian 12+
+- **CPU**: Quad-core 3.0 GHz processor
+- **Memory**: 2 GB RAM
+- **Graphics**: Dedicated graphics card
+- **Network**: Low-latency broadband connection
 
-### Quick Start
+## Dependencies
+
+### Required Dependencies
+- **CMake** 3.16 or higher
+- **C++20 compatible compiler**:
+  - Windows: Visual Studio 2019 16.11+ or Visual Studio 2022
+  - Linux: GCC 10+ or Clang 12+
+- **SDL2** 2.0.12 or higher (for graphics and input)
+
+### Optional Dependencies
+- **Boost** 1.70+ (for enhanced networking, server development)
+- **OpenSSL** 1.1.1+ (for TLS support in production)
+
+## Build Instructions
+
+### Ubuntu/Debian
+
+#### 1. Install System Dependencies
 
 ```bash
-# Clone and build
-mkdir build && cd build
-cmake ..
+# Update package list
+sudo apt update
+
+# Install build tools
+sudo apt install build-essential cmake git
+
+# Install SDL2 development libraries
+sudo apt install libsdl2-dev libsdl2-2.0-0
+
+# Optional: Install Boost for server development
+sudo apt install libboost-all-dev
+
+# Optional: Install OpenSSL for TLS support
+sudo apt install libssl-dev
+```
+
+#### 2. Clone and Build
+
+```bash
+# Clone the repository
+git clone <repository-url>
+cd agar-lite-client
+
+# Create build directory
+mkdir build
+cd build
+
+# Configure with CMake
+cmake .. -DCMAKE_BUILD_TYPE=Release
+
+# Build the client
 make -j$(nproc)
 
-# Run tests
-make test
-# or directly:
-./agar-tests
-
-# Run server
-./agar-lite-server --port 7777
+# Optional: Build tests
+cmake .. -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON
+make -j$(nproc)
 ```
 
-### Build Types
+#### 3. Run the Client
 
 ```bash
-# Debug build (default for development)
-cmake -DCMAKE_BUILD_TYPE=Debug ..
+# Run from build directory
+./bin/agar-client --host <server-ip> --port <server-port>
 
-# Release build (optimized for production)
-cmake -DCMAKE_BUILD_TYPE=Release ..
-
-# Release with debug info
-cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo ..
+# Example
+./bin/agar-client --host 127.0.0.1 --port 8080
 ```
 
-### Build Options
+### Windows
+
+#### 1. Install Dependencies
+
+**Option A: Using vcpkg (Recommended)**
+
+```powershell
+# Install vcpkg if not already installed
+git clone https://github.com/Microsoft/vcpkg.git
+cd vcpkg
+.\bootstrap-vcpkg.bat
+
+# Install SDL2
+.\vcpkg install sdl2:x64-windows
+
+# Optional: Install Boost
+.\vcpkg install boost-asio:x64-windows boost-system:x64-windows boost-thread:x64-windows
+
+# Optional: Install OpenSSL
+.\vcpkg install openssl:x64-windows
+```
+
+**Option B: Manual Installation**
+
+1. Download SDL2 development libraries from [libsdl.org](https://www.libsdl.org/download-2.0.php)
+2. Extract to `C:\SDL2` or similar location
+3. Set environment variable `SDL2_DIR` to the SDL2 installation path
+
+#### 2. Build with Visual Studio
+
+```powershell
+# Clone the repository
+git clone <repository-url>
+cd agar-lite-client
+
+# Create build directory
+mkdir build
+cd build
+
+# Configure with CMake (using vcpkg)
+cmake .. -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake -DCMAKE_BUILD_TYPE=Release
+
+# Or configure without vcpkg (if SDL2_DIR is set)
+cmake .. -DCMAKE_BUILD_TYPE=Release
+
+# Build the project
+cmake --build . --config Release
+
+# Optional: Build tests
+cmake .. -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=ON
+cmake --build . --config Release
+```
+
+#### 3. Run the Client
+
+```powershell
+# Run from build directory
+.\bin\Release\agar-client.exe --host <server-ip> --port <server-port>
+
+# Example
+.\bin\Release\agar-client.exe --host 127.0.0.1 --port 8080
+```
+
+## Usage
+
+### Command Line Options
 
 ```bash
-# Disable tests
-cmake -DBUILD_TESTS=OFF ..
+agar-client [OPTIONS]
 
-# Specify Boost location (if not in standard paths)
-cmake -DBOOST_ROOT=/path/to/boost ..
+Options:
+  --host <hostname>     Server hostname or IP address (default: localhost)
+  --port <port>         Server port number (default: 8080)
+  --name <playername>   Player name (default: Player)
+  --help               Show help message
+  --version            Show version information
+  --verbose            Enable verbose logging
 ```
 
-## Project Structure
+### Examples
 
+```bash
+# Connect to local server
+./agar-client --host localhost --port 8080
+
+# Connect to remote server with custom name
+./agar-client --host game.example.com --port 9090 --name "MyPlayer"
+
+# Enable verbose logging for debugging
+./agar-client --host 127.0.0.1 --port 8080 --verbose
 ```
-agar-lite-server/
-├── server/          # Server application source code
-├── shared/          # Shared utilities and data structures
-├── tests/           # Unit tests and property-based tests
-├── CMakeLists.txt   # Build configuration
-└── README.md        # This file
-```
 
-## Architecture
+### Controls
 
-The server employs a modular architecture with the following key components:
-
-- **Network Layer**: TCP server using Boost.Asio for client connections
-- **Game Logic Layer**: World management, collision detection, and game rules
-- **Spatial Optimization**: Uniform grid for efficient entity queries
-- **Protocol Layer**: Binary message serialization with endianness safety
-- **AOI System**: Area of Interest calculations for network optimization
+- **Mouse**: Move cursor to set movement direction
+- **ESC**: Exit the game
+- **Window Close**: Exit the game
 
 ## Configuration
 
-The server supports configuration through command-line arguments and configuration files:
+The client automatically creates a log file (`agar-client.log`) in the current directory for debugging purposes. Performance statistics are logged periodically when verbose mode is enabled.
 
+### Performance Tuning
+
+The client automatically optimizes performance based on system capabilities:
+
+- **Frame Rate**: Targets 60 FPS with automatic frame dropping under load
+- **Memory Management**: Monitors memory usage with 512MB default limit
+- **Entity Culling**: Dynamically adjusts rendering distance based on performance
+- **Network Optimization**: Buffers and validates network messages
+
+## Troubleshooting
+
+### Common Issues
+
+#### "SDL2 not found" Error
 ```bash
-# Command line options
-./agar-lite-server --port 7777 --config server.json
+# Ubuntu/Debian
+sudo apt install libsdl2-dev
 
-# Configuration file (JSON format)
-{
-    "port": 7777,
-    "maxConnections": 100,
-    "worldWidth": 3000,
-    "worldHeight": 3000,
-    "pelletCount": 5000,
-    "aoiRadius": 600
-}
+# Or set SDL2_DIR environment variable to SDL2 installation path
+export SDL2_DIR=/path/to/sdl2
 ```
 
-## Testing
+#### Connection Failed
+- Verify server is running and accessible
+- Check firewall settings
+- Ensure correct host and port parameters
+- Try with `--verbose` flag for detailed error messages
 
-The project uses a dual testing approach:
+#### Low Performance
+- Close other applications to free memory
+- Reduce screen resolution if possible
+- Check system meets minimum requirements
+- Monitor performance with `--verbose` flag
 
-### Unit Tests
-Test specific examples, edge cases, and error conditions:
+#### Build Errors on Windows
+- Ensure Visual Studio 2019 16.11+ or Visual Studio 2022 is installed
+- Use vcpkg for dependency management
+- Set correct CMAKE_TOOLCHAIN_FILE path
+- Check that all required dependencies are installed
+
+### Debug Information
+
+Enable verbose logging to get detailed information:
+
 ```bash
-./agar-tests "[unit]"
+./agar-client --host <server> --port <port> --verbose
 ```
 
-### Property-Based Tests
-Test universal properties across randomized inputs:
-```bash
-./agar-tests "[property]"
-```
+This will show:
+- Network connection status
+- Performance statistics
+- Error messages with correlation IDs
+- Memory usage information
 
-### All Tests
-```bash
-./agar-tests
-```
+### Log Files
 
-## Performance
-
-The server is designed for high performance:
-
-- **Tick Rate**: Consistent 20 Hz (50ms) update cycle
-- **Spatial Partitioning**: O(1) entity insertion/removal, efficient area queries
-- **Memory Efficiency**: Minimal runtime allocations, object pooling
-- **Network Optimization**: Delta updates, AOI filtering, rate limiting
-
-## Protocol
-
-The server uses a binary TCP protocol with the following message types:
-
-- **JoinRequest**: Client requests to join the game
-- **JoinAccept**: Server accepts client and provides game info
-- **Input**: Client movement input with sequence numbers
-- **SnapshotDelta**: Server game state updates with entity changes
+The client creates several log files:
+- `agar-client.log`: Main application log with structured error information
+- Performance statistics are logged to console when verbose mode is enabled
 
 ## Development
 
-### Adding New Features
+### Building Tests
 
-1. Update requirements and design documents in `.kiro/specs/agar-lite-server/`
-2. Add corresponding tasks to the implementation plan
-3. Implement with both unit tests and property-based tests
-4. Update documentation
+```bash
+# Configure with tests enabled
+cmake .. -DBUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
 
-### Code Style
+# Build and run tests
+make -j$(nproc)
+ctest --verbose
+```
 
-- C++20 features encouraged
-- RAII and smart pointers preferred
-- Const-correctness enforced
-- Clear naming conventions (camelCase for variables, PascalCase for types)
+### Code Structure
+
+```
+client/
+├── main.cpp              # Application entry point and GameClient
+├── render.hpp/cpp        # SDL2-based rendering system
+├── net.hpp/cpp           # ASIO-based networking
+├── input.hpp/cpp         # Input processing and management
+├── game-state.hpp/cpp    # Game state and entity management
+├── performance.hpp/cpp   # Performance monitoring and optimization
+└── error-handling.hpp/cpp # Comprehensive error handling system
+
+shared/
+├── protocol.hpp          # Network protocol definitions
+└── math.hpp              # Mathematical utilities and vector operations
+
+tests/
+├── test_*.cpp            # Unit tests for all components
+├── *_properties.cpp      # Property-based tests (100+ iterations)
+└── test_integration_complete.cpp # Integration tests
+```
+
+### Contributing
+
+1. Follow C++20 best practices
+2. Maintain 60 FPS performance target
+3. Add comprehensive error handling
+4. Include unit and property-based tests
+5. Update documentation for API changes
 
 ## License
 
 [License information to be added]
 
-## Contributing
+## Support
 
-[Contributing guidelines to be added]
+For issues and support:
+1. Check the troubleshooting section above
+2. Enable verbose logging for detailed error information
+3. Check log files for correlation IDs and error details
+4. [Add support contact information]

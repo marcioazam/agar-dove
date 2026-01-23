@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Skill(exec-code-review)",
+      "Bash(cmake:*)",
+      "Bash(where:*)",
+      "Bash(dir /s /b C:vcpkgvcpkg.exe)",
+      "Bash(dir /s /b C:toolsvcpkgvcpkg.exe)",
+      "Bash(dir /s /b \"%USERPROFILE%\\\\vcpkg\\\\vcpkg.exe\")",
+      "Bash(if not exist \"C:\\\\Users\\\\marci\\\\source\\\\repos\\\\agar-dove\\\\build\" mkdir \"C:\\\\Users\\\\marci\\\\source\\\\repos\\\\agar-dove\\\\build\")",
+      "Bash(./bootstrap-vcpkg.bat)",
+      "Bash(./vcpkg install:*)",
+      "Bash(powershell -Command:*)"
+    ]
+  }
+}

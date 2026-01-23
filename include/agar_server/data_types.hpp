@@ -8,68 +8,12 @@
 
 #pragma once
 
+#include "vec2.hpp"
 #include <cstdint>
 #include <string>
 #include <chrono>
 
 namespace agar {
-
-/**
- * @brief 2D vector for positions and directions
- */
-struct Vec2 {
-    float x, y;
-    
-    Vec2() : x(0.0f), y(0.0f) {}
-    Vec2(float x, float y) : x(x), y(y) {}
-    
-    bool operator==(const Vec2& other) const noexcept {
-        const float epsilon = 1e-6f;
-        return std::abs(x - other.x) < epsilon && std::abs(y - other.y) < epsilon;
-    }
-    
-    bool operator!=(const Vec2& other) const noexcept {
-        return !(*this == other);
-    }
-    
-    Vec2 operator+(const Vec2& other) const noexcept {
-        return Vec2(x + other.x, y + other.y);
-    }
-    
-    Vec2 operator-(const Vec2& other) const noexcept {
-        return Vec2(x - other.x, y - other.y);
-    }
-    
-    Vec2 operator*(float scalar) const noexcept {
-        return Vec2(x * scalar, y * scalar);
-    }
-    
-    /**
-     * @brief Check if vector components are valid (not NaN or infinite)
-     */
-    bool is_valid() const noexcept {
-        return !std::isnan(x) && !std::isnan(y) && 
-               !std::isinf(x) && !std::isinf(y);
-    }
-    
-    /**
-     * @brief Calculate vector length
-     */
-    float length() const noexcept {
-        return std::sqrt(x * x + y * y);
-    }
-    
-    /**
-     * @brief Get normalized vector (unit length)
-     */
-    Vec2 normalized() const noexcept {
-        float len = length();
-        if (len > 0.0f) {
-            return Vec2(x / len, y / len);
-        }
-        return Vec2(0.0f, 0.0f);
-    }
-};
 
 /**
  * @brief Axis-aligned bounding box for spatial queries

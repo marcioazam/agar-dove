@@ -1,333 +1,449 @@
-/**
- * @file math.hpp
- * @brief Comprehensive math utilities for the agar-lite server
- * 
- * This file provides all mathematical utilities needed for the game,
- * including the Vec2 class, collision detection, and boundary utilities.
- */
-
 #pragma once
 
-#include "vec2.hpp"
 #include <cmath>
-#include <random>
 #include <algorithm>
-#include <vector>
 #include <limits>
 
 namespace agar {
+namespace math {
 
 // Mathematical constants
-constexpr float PI = 3.14159265359f;
-constexpr float TWO_PI = 2.0f * PI;
-constexpr float HALF_PI = PI / 2.0f;
+static constexpr float PI = 3.14159265358979323846f;
+static constexpr float TWO_PI = 2.0f * PI;
+static constexpr float HALF_PI = PI / 2.0f;
+static constexpr float EPSILON = 1e-6f;
+
+// 2D Vector structure
+struct Vec2 {
+    float x, y;
+    
+    Vec2() : x(0.0f), y(0.0f) {}
+    Vec2(float x_, float y_) : x(x_), y(y_) {}
+    
+    // Arithmetic operators
+    Vec2 operator+(const Vec2& other) const {
+        return Vec2(x + other.x, y + other.y);
+    }
+    
+    Vec2 operator-(const Vec2& other) const {
+        return Vec2(x - other.x, y - other.y);
+    }
+    
+    Vec2 operator*(float scalar) const {
+        return Vec2(x * scalar, y * scalar);
+    }
+    
+    Vec2 operator/(float scalar) const {
+        if (std::abs(scalar) < EPSILON) {
+            return Vec2(0.0f, 0.0f);
+        }
+        return Vec2(x / scalar, y / scalar);
+    }
+    
+    Vec2& operator+=(const Vec2& other) {
+        x += other.x;
+        y += other.y;
+        return *this;
+    }
+    
+    Vec2& operator-=(const Vec2& other) {
+        x -= other.x;
+        y -= other.y;
+        return *this;
+    }
+    
+    Vec2& operator*=(float scalar) {
+        x *= scalar;
+        y *= scalar;
+        return *this;
+    }
+    
+    // Comparison operators
+    bool operator==(const Vec2& other) const {
+        return std::abs(x - other.x) < EPSILON && std::abs(y - other.y) < EPSILON;
+    }
+    
+    bool operator!=(const Vec2& other) const {
+        return !(*this == other);
+    }
+    
+    // Vector operations
+    float length() const {
+        return std::sqrt(x * x + y * y);
+    }
+    
+    float lengthSquared() const {
+        return x * x + y * y;
+    }
+    
+    Vec2 normalized() const {
+        float len = length();
+        if (len > EPSILON) {
+            return Vec2(x / len, y / len);
+        }
+        return Vec2(0.0f, 0.0f);
+    }
+    
+    void normalize() {
+        float len = length();
+        if (len > EPSILON) {
+            x /= len;
+            y /= len;
+        } else {
+            x = y = 0.0f;
+        }
+    }
+    
+    float dot(const Vec2& other) const {
+        return x * other.x + y * other.y;
+    }
+    
+    float cross(const Vec2& other) const {
+        return x * other.y - y * other.x;
+    }
+    
+    Vec2 perpendicular() const {
+        return Vec2(-y, x);
+    }
+    
+    Vec2 rotated(float angle) const {
+        float cos_a = std::cos(angle);
+        float sin_a = std::sin(angle);
+        return Vec2(x * cos_a - y * sin_a, x * sin_a + y * cos_a);
+    }
+    
+    float angle() const {
+        return std::atan2(y, x);
+    }
+    
+    // Validation
+    bool isValid() const {
+        return !std::isnan(x) && !std::isnan(y) && 
+               !std::isinf(x) && !std::isinf(y);
+    }
+    
+    bool isZero() const {
+        return std::abs(x) < EPSILON && std::abs(y) < EPSILON;
+    }
+};
 
 // Utility functions
 
-/**
- * @brief Generate a random float in the specified range
- * @param min Minimum value (inclusive)
- * @param max Maximum value (exclusive)
- * @return Random float in range [min, max)
- */
-inline float randomFloat(float min, float max) {
-    static thread_local std::random_device rd;
-    static thread_local std::mt19937 gen(rd());
-    std::uniform_real_distribution<float> dis(min, max);
-    return dis(gen);
-}
-
-/**
- * @brief Generate a random integer in the specified range
- * @param min Minimum value (inclusive)
- * @param max Maximum value (inclusive)
- * @return Random integer in range [min, max]
- */
-inline int randomInt(int min, int max) {
-    static thread_local std::random_device rd;
-    static thread_local std::mt19937 gen(rd());
-    std::uniform_int_distribution<int> dis(min, max);
-    return dis(gen);
-}
-
-/**
- * @brief Generate a random position within rectangular bounds
- * @param minBounds Minimum boundary coordinates
- * @param maxBounds Maximum boundary coordinates
- * @return Random position within bounds
- */
-inline Vec2 randomPosition(const Vec2& minBounds, const Vec2& maxBounds) {
-    return Vec2(
-        randomFloat(minBounds.x, maxBounds.x),
-        randomFloat(minBounds.y, maxBounds.y)
-    );
-}
-
-/**
- * @brief Generate a random position within circular bounds
- * @param center Center of the circular area
- * @param radius Maximum distance from center
- * @return Random position within circular area
- */
-inline Vec2 randomPositionInCircle(const Vec2& center, float radius) {
-    float angle = randomFloat(0.0f, TWO_PI);
-    float distance = randomFloat(0.0f, radius);
-    return center + Vec2(std::cos(angle), std::sin(angle)) * distance;
-}
-
-/**
- * @brief Linear interpolation between two vectors
- * @param a Start vector
- * @param b End vector
- * @param t Interpolation factor (0.0 = a, 1.0 = b)
- * @return Interpolated vector
- */
-inline Vec2 lerp(const Vec2& a, const Vec2& b, float t) {
-    t = std::clamp(t, 0.0f, 1.0f);
-    return a + (b - a) * t;
-}
-
-/**
- * @brief Calculate the angle between two vectors in radians
- * @param a First vector
- * @param b Second vector
- * @return Angle in radians
- */
-inline float angleBetween(const Vec2& a, const Vec2& b) {
-    float dot = a.normalized().dot(b.normalized());
-    dot = std::clamp(dot, -1.0f, 1.0f);
-    return std::acos(dot);
-}
-
-/**
- * @brief Convert degrees to radians
- * @param degrees Angle in degrees
- * @return Angle in radians
- */
-inline float degreesToRadians(float degrees) {
-    return degrees * PI / 180.0f;
-}
-
-/**
- * @brief Convert radians to degrees
- * @param radians Angle in radians
- * @return Angle in degrees
- */
-inline float radiansToDegrees(float radians) {
-    return radians * 180.0f / PI;
-}
-
-// Game-specific math utilities
-
-/**
- * @brief Calculate player radius from mass using area-based scaling
- * @param mass Player's current mass
- * @return Calculated radius
- */
-inline float calculateRadiusFromMass(float mass) {
-    // Area-based scaling: area = π * r²
-    // mass is proportional to area, so r = sqrt(mass / π) * scale_factor
-    return std::sqrt(mass / PI) * 2.0f;
-}
-
-/**
- * @brief Calculate player movement speed based on mass
- * @param mass Player's current mass
- * @param baseSpeed Base movement speed for minimum mass
- * @return Calculated movement speed
- */
-inline float calculateSpeedFromMass(float mass, float baseSpeed = 200.0f) {
-    // Speed decreases with square root of mass
-    return baseSpeed / std::sqrt(mass);
-}
-
-/**
- * @brief Check if a position is valid for entity placement
- * @param position Position to check
- * @param radius Entity radius
- * @param worldMin Minimum world coordinates
- * @param worldMax Maximum world coordinates
- * @return true if position is valid (entity fits within world bounds)
- */
-inline bool isValidEntityPosition(const Vec2& position, float radius,
-                                 const Vec2& worldMin, const Vec2& worldMax) {
-    return position.isValid() && 
-           circleInBounds(position, radius, worldMin, worldMax);
-}
-
-/**
- * @brief Find a safe spawn position that doesn't overlap with existing entities
- * @param worldMin Minimum world coordinates
- * @param worldMax Maximum world coordinates
- * @param radius Radius of entity to spawn
- * @param existingPositions Vector of existing entity positions
- * @param existingRadii Vector of existing entity radii (must match positions size)
- * @param maxAttempts Maximum number of spawn attempts
- * @return Valid spawn position, or Vec2(NaN, NaN) if no position found
- */
-inline Vec2 findSafeSpawnPosition(const Vec2& worldMin, const Vec2& worldMax,
-                                 float radius,
-                                 const std::vector<Vec2>& existingPositions,
-                                 const std::vector<float>& existingRadii,
-                                 int maxAttempts = 100) {
-    if (existingPositions.size() != existingRadii.size()) {
-        return Vec2(std::numeric_limits<float>::quiet_NaN(),
-                   std::numeric_limits<float>::quiet_NaN());
+// Normalize a direction vector
+inline Vec2 normalize(float dx, float dy) {
+    float length = std::sqrt(dx * dx + dy * dy);
+    if (length > EPSILON) {
+        return Vec2(dx / length, dy / length);
     }
-    
-    for (int attempt = 0; attempt < maxAttempts; ++attempt) {
-        Vec2 candidate = randomPosition(
-            Vec2(worldMin.x + radius, worldMin.y + radius),
-            Vec2(worldMax.x - radius, worldMax.y - radius)
-        );
-        
-        bool collision = false;
-        for (size_t i = 0; i < existingPositions.size(); ++i) {
-            if (circleCollision(candidate, radius, 
-                              existingPositions[i], existingRadii[i])) {
-                collision = true;
-                break;
-            }
-        }
-        
-        if (!collision) {
-            return candidate;
-        }
-    }
-    
-    // Return NaN position if no safe position found
-    return Vec2(std::numeric_limits<float>::quiet_NaN(),
-               std::numeric_limits<float>::quiet_NaN());
-}
-
-/**
- * @brief Apply movement with boundary clamping
- * @param currentPos Current position
- * @param velocity Movement velocity
- * @param deltaTime Time step
- * @param radius Entity radius
- * @param worldMin Minimum world coordinates
- * @param worldMax Maximum world coordinates
- * @return New position clamped to world boundaries
- */
-inline Vec2 applyMovementWithBounds(const Vec2& currentPos, const Vec2& velocity,
-                                   float deltaTime, float radius,
-                                   const Vec2& worldMin, const Vec2& worldMax) {
-    Vec2 newPos = currentPos + velocity * deltaTime;
-    return clampCircleToBounds(newPos, radius, worldMin, worldMax);
-}
-
-/**
- * @brief Calculate separation force to prevent entity overlap
- * @param pos1 Position of first entity
- * @param radius1 Radius of first entity
- * @param pos2 Position of second entity
- * @param radius2 Radius of second entity
- * @param strength Separation force strength
- * @return Force vector to apply to first entity
- */
-inline Vec2 calculateSeparationForce(const Vec2& pos1, float radius1,
-                                    const Vec2& pos2, float radius2,
-                                    float strength = 1.0f) {
-    Vec2 diff = pos1 - pos2;
-    float distance = diff.length();
-    float minDistance = radius1 + radius2;
-    
-    if (distance < minDistance && distance > 0.0f) {
-        float overlap = minDistance - distance;
-        return diff.normalized() * overlap * strength;
-    }
-    
     return Vec2(0.0f, 0.0f);
 }
 
-/**
- * @brief Validate and normalize vector with comprehensive safety checks
- * @param vec Input vector to validate and normalize
- * @param maxMagnitude Maximum allowed magnitude before normalization
- * @return Normalized vector, or zero vector if input was invalid
- */
-inline Vec2 validateAndNormalizeVector(const Vec2& vec, float maxMagnitude = 1.0f) {
-    // Check for NaN or infinity in components
-    if (!vec.isValid()) {
-        return Vec2(0.0f, 0.0f);
-    }
-    
-    // Calculate magnitude safely
-    float magnitude = vec.length();
-    if (!std::isfinite(magnitude)) {
-        return Vec2(0.0f, 0.0f);
-    }
-    
-    // Handle zero vector
-    if (magnitude == 0.0f) {
-        return Vec2(0.0f, 0.0f);
-    }
-    
-    // Check for extremely large magnitudes that might indicate invalid input
-    if (magnitude > maxMagnitude * 10000.0f) {
-        return Vec2(0.0f, 0.0f);
-    }
-    
-    // Normalize if magnitude exceeds maximum
-    if (magnitude > maxMagnitude) {
-        return vec / magnitude;
-    }
-    
-    return vec;
+// Calculate distance between two points
+inline float distance(float x1, float y1, float x2, float y2) {
+    float dx = x2 - x1;
+    float dy = y2 - y1;
+    return std::sqrt(dx * dx + dy * dy);
 }
 
-/**
- * @brief Validate floating-point value for game use
- * @param value Value to validate
- * @param minValue Minimum allowed value
- * @param maxValue Maximum allowed value
- * @return true if value is valid and within range
- */
-inline bool isValidGameFloat(float value, float minValue = -1e6f, float maxValue = 1e6f) {
-    return std::isfinite(value) && !std::isnan(value) && 
-           value >= minValue && value <= maxValue;
+inline float distance(const Vec2& a, const Vec2& b) {
+    return distance(a.x, a.y, b.x, b.y);
 }
 
-/**
- * @brief Clamp floating-point value to safe range
- * @param value Value to clamp
- * @param minValue Minimum allowed value
- * @param maxValue Maximum allowed value
- * @param defaultValue Default value if input is invalid
- * @return Clamped value or default if input was invalid
- */
-inline float clampToSafeRange(float value, float minValue, float maxValue, float defaultValue = 0.0f) {
-    if (!isValidGameFloat(value, minValue, maxValue)) {
-        return defaultValue;
+// Calculate squared distance (faster when you don't need the actual distance)
+inline float distanceSquared(float x1, float y1, float x2, float y2) {
+    float dx = x2 - x1;
+    float dy = y2 - y1;
+    return dx * dx + dy * dy;
+}
+
+inline float distanceSquared(const Vec2& a, const Vec2& b) {
+    return distanceSquared(a.x, a.y, b.x, b.y);
+}
+
+// Clamp value between min and max
+template<typename T>
+inline T clamp(T value, T minVal, T maxVal) {
+    return (std::max)(minVal, (std::min)(value, maxVal));
+}
+
+// Linear interpolation
+inline float lerp(float a, float b, float t) {
+    return a + (b - a) * clamp(t, 0.0f, 1.0f);
+}
+
+// Linear interpolation for Vec2
+inline Vec2 lerp(const Vec2& a, const Vec2& b, float t) {
+    return Vec2(lerp(a.x, b.x, t), lerp(a.y, b.y, t));
+}
+
+// Smooth step interpolation (cubic)
+inline float smoothstep(float a, float b, float t) {
+    t = clamp((t - a) / (b - a), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// Calculate angle between two vectors in radians
+inline float angleBetween(const Vec2& a, const Vec2& b) {
+    return std::atan2(b.y - a.y, b.x - a.x);
+}
+
+// Calculate angle difference (shortest path)
+inline float angleDifference(float angle1, float angle2) {
+    float diff = angle2 - angle1;
+    while (diff > PI) diff -= TWO_PI;
+    while (diff < -PI) diff += TWO_PI;
+    return std::abs(diff);
+}
+
+// Normalize angle to [-PI, PI] range
+inline float normalizeAngle(float angle) {
+    while (angle > PI) angle -= TWO_PI;
+    while (angle < -PI) angle += TWO_PI;
+    return angle;
+}
+
+// Convert degrees to radians
+inline float toRadians(float degrees) {
+    return degrees * PI / 180.0f;
+}
+
+// Convert radians to degrees
+inline float toDegrees(float radians) {
+    return radians * 180.0f / PI;
+}
+
+// Check if value is approximately equal to another value
+inline bool approximately(float a, float b, float epsilon = EPSILON) {
+    return std::abs(a - b) < epsilon;
+}
+
+// Check if value is approximately zero
+inline bool approximatelyZero(float value, float epsilon = EPSILON) {
+    return std::abs(value) < epsilon;
+}
+
+// Safe division (returns 0 if divisor is too small)
+inline float safeDivide(float numerator, float denominator, float epsilon = EPSILON) {
+    if (std::abs(denominator) < epsilon) {
+        return 0.0f;
     }
-    return std::clamp(value, minValue, maxValue);
+    return numerator / denominator;
 }
 
-/**
- * @brief Validate vector components are within game bounds
- * @param vec Vector to validate
- * @param minBounds Minimum allowed coordinates
- * @param maxBounds Maximum allowed coordinates
- * @return true if vector is valid and within bounds
- */
-inline bool isVectorInGameBounds(const Vec2& vec, const Vec2& minBounds, const Vec2& maxBounds) {
-    return vec.isValid() && 
-           vec.x >= minBounds.x && vec.x <= maxBounds.x &&
-           vec.y >= minBounds.y && vec.y <= maxBounds.y;
+// Map value from one range to another
+inline float map(float value, float fromMin, float fromMax, float toMin, float toMax) {
+    if (std::abs(fromMax - fromMin) < EPSILON) {
+        return toMin;
+    }
+    float t = (value - fromMin) / (fromMax - fromMin);
+    return toMin + t * (toMax - toMin);
 }
 
-/**
- * @brief Sanitize vector by replacing invalid components and clamping to bounds
- * @param vec Vector to sanitize
- * @param minBounds Minimum allowed coordinates
- * @param maxBounds Maximum allowed coordinates
- * @return Sanitized vector within bounds
- */
-inline Vec2 sanitizeVectorToBounds(const Vec2& vec, const Vec2& minBounds, const Vec2& maxBounds) {
-    float safeX = clampToSafeRange(vec.x, minBounds.x, maxBounds.x, 0.0f);
-    float safeY = clampToSafeRange(vec.y, minBounds.y, maxBounds.y, 0.0f);
-    return Vec2(safeX, safeY);
-}
+// World to screen coordinate transformation
+struct WorldTransform {
+    static constexpr int SCREEN_WIDTH = 1280;
+    static constexpr int SCREEN_HEIGHT = 720;
+    static constexpr int SCREEN_CENTER_X = SCREEN_WIDTH / 2;
+    static constexpr int SCREEN_CENTER_Y = SCREEN_HEIGHT / 2;
+    
+    float cameraX, cameraY, zoom;
+    
+    WorldTransform() : cameraX(0.0f), cameraY(0.0f), zoom(1.0f) {}
+    
+    WorldTransform(float camX, float camY, float z) : cameraX(camX), cameraY(camY), zoom(z) {}
+    
+    Vec2 worldToScreen(float worldX, float worldY) const {
+        float screenX = (worldX - cameraX) * zoom + SCREEN_CENTER_X;
+        float screenY = (worldY - cameraY) * zoom + SCREEN_CENTER_Y;
+        return Vec2(screenX, screenY);
+    }
+    
+    Vec2 worldToScreen(const Vec2& worldPos) const {
+        return worldToScreen(worldPos.x, worldPos.y);
+    }
+    
+    Vec2 screenToWorld(float screenX, float screenY) const {
+        float worldX = (screenX - SCREEN_CENTER_X) / zoom + cameraX;
+        float worldY = (screenY - SCREEN_CENTER_Y) / zoom + cameraY;
+        return Vec2(worldX, worldY);
+    }
+    
+    Vec2 screenToWorld(const Vec2& screenPos) const {
+        return screenToWorld(screenPos.x, screenPos.y);
+    }
+    
+    float worldToScreenScale(float worldSize) const {
+        return worldSize * zoom;
+    }
+    
+    float screenToWorldScale(float screenSize) const {
+        return safeDivide(screenSize, zoom);
+    }
+    
+    // Check if a world position is visible on screen (with margin)
+    bool isVisible(float worldX, float worldY, float margin = 50.0f) const {
+        Vec2 screenPos = worldToScreen(worldX, worldY);
+        return screenPos.x >= -margin && screenPos.x <= SCREEN_WIDTH + margin &&
+               screenPos.y >= -margin && screenPos.y <= SCREEN_HEIGHT + margin;
+    }
+    
+    bool isVisible(const Vec2& worldPos, float margin = 50.0f) const {
+        return isVisible(worldPos.x, worldPos.y, margin);
+    }
+    
+    // Get the world bounds of the visible screen area
+    struct Bounds {
+        float minX, minY, maxX, maxY;
+        
+        bool contains(float x, float y) const {
+            return x >= minX && x <= maxX && y >= minY && y <= maxY;
+        }
+        
+        bool contains(const Vec2& pos) const {
+            return contains(pos.x, pos.y);
+        }
+    };
+    
+    Bounds getVisibleBounds(float margin = 0.0f) const {
+        Vec2 topLeft = screenToWorld(-margin, -margin);
+        Vec2 bottomRight = screenToWorld(SCREEN_WIDTH + margin, SCREEN_HEIGHT + margin);
+        
+        return Bounds{
+            (std::min)(topLeft.x, bottomRight.x),
+            (std::min)(topLeft.y, bottomRight.y),
+            (std::max)(topLeft.x, bottomRight.x),
+            (std::max)(topLeft.y, bottomRight.y)
+        };
+    }
+    
+    // Validation
+    bool isValid() const {
+        return !std::isnan(cameraX) && !std::isnan(cameraY) && !std::isnan(zoom) &&
+               !std::isinf(cameraX) && !std::isinf(cameraY) && !std::isinf(zoom) &&
+               zoom > EPSILON; // Zoom must be positive
+    }
+};
 
+// Camera helper class for smooth following
+class Camera {
+public:
+    math::Vec2 position;
+    math::Vec2 targetPosition;
+    float zoom;
+    float targetZoom;
+    
+    // Camera bounds (optional)
+    bool hasBounds;
+    float minX, minY, maxX, maxY;
+    
+    // Follow parameters
+    float followSpeed;
+    float zoomSpeed;
+    float minZoom, maxZoom;
+    
+    Camera() : position(0.0f, 0.0f), targetPosition(0.0f, 0.0f), 
+               zoom(1.0f), targetZoom(1.0f),
+               hasBounds(false), minX(0.0f), minY(0.0f), maxX(0.0f), maxY(0.0f),
+               followSpeed(5.0f), zoomSpeed(3.0f), minZoom(0.5f), maxZoom(3.0f) {}
+    
+    void setTarget(float x, float y) {
+        targetPosition = math::Vec2(x, y);
+    }
+    
+    void setTarget(const math::Vec2& target) {
+        targetPosition = target;
+    }
+    
+    void setZoomTarget(float newZoom) {
+        targetZoom = clamp(newZoom, minZoom, maxZoom);
+    }
+    
+    void setBounds(float minX_, float minY_, float maxX_, float maxY_) {
+        hasBounds = true;
+        minX = minX_;
+        minY = minY_;
+        maxX = maxX_;
+        maxY = maxY_;
+    }
+    
+    void clearBounds() {
+        hasBounds = false;
+    }
+    
+    void update(float deltaTime) {
+        // Smooth position following
+        math::Vec2 positionDiff = targetPosition - position;
+        if (positionDiff.length() > EPSILON) {
+            position += positionDiff * (followSpeed * deltaTime);
+        }
+        
+        // Smooth zoom following
+        float zoomDiff = targetZoom - zoom;
+        if (std::abs(zoomDiff) > EPSILON) {
+            zoom += zoomDiff * (zoomSpeed * deltaTime);
+        }
+        
+        // Apply bounds if set
+        if (hasBounds) {
+            position.x = clamp(position.x, minX, maxX);
+            position.y = clamp(position.y, minY, maxY);
+        }
+        
+        // Clamp zoom
+        zoom = clamp(zoom, minZoom, maxZoom);
+    }
+    
+    WorldTransform getTransform() const {
+        return WorldTransform(position.x, position.y, zoom);
+    }
+    
+    // Calculate zoom based on player mass (larger players see more)
+    static float calculateZoomForMass(float mass, float baseZoom = 1.0f, float zoomFactor = 0.1f) {
+        return baseZoom - (mass * zoomFactor * 0.01f);
+    }
+};
+
+// Interpolation helper for smooth entity movement
+struct InterpolationData {
+    math::Vec2 startPosition;
+    math::Vec2 endPosition;
+    float startTime;
+    float endTime;
+    
+    InterpolationData() : startPosition(0.0f, 0.0f), endPosition(0.0f, 0.0f), 
+                         startTime(0.0f), endTime(0.0f) {}
+    
+    InterpolationData(const math::Vec2& start, const math::Vec2& end, float startT, float endT)
+        : startPosition(start), endPosition(end), startTime(startT), endTime(endT) {}
+    
+    math::Vec2 interpolate(float currentTime) const {
+        if (endTime <= startTime) {
+            return endPosition;
+        }
+        
+        float t = (currentTime - startTime) / (endTime - startTime);
+        t = clamp(t, 0.0f, 1.0f);
+        
+        return lerp(startPosition, endPosition, t);
+    }
+    
+    math::Vec2 extrapolate(float currentTime, float maxExtrapolationTime = 0.05f) const {
+        if (currentTime <= endTime) {
+            return interpolate(currentTime);
+        }
+        
+        float extrapolationTime = (std::min)(currentTime - endTime, maxExtrapolationTime);
+        math::Vec2 velocity = (endPosition - startPosition) / (endTime - startTime);
+        
+        return endPosition + velocity * extrapolationTime;
+    }
+    
+    bool isValid() const {
+        return startPosition.isValid() && endPosition.isValid() && 
+               !std::isnan(startTime) && !std::isnan(endTime) &&
+               endTime >= startTime;
+    }
+};
+
+} // namespace math
 } // namespace agar

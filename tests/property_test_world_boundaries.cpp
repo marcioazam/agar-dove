@@ -12,7 +12,7 @@
 
 #include <catch2/catch_all.hpp>
 #include <rapidcheck.h>
-#include "../shared/world.hpp"
+#include "../src/core/world/world.hpp"
 #include <vector>
 #include <algorithm>
 #include <cmath>

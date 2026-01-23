@@ -11,9 +11,9 @@
 
 #include <catch2/catch_all.hpp>
 #include <rapidcheck.h>
-#include "../shared/world.hpp"
-#include "../shared/entity.hpp"
-#include "../shared/math.hpp"
+#include "../src/core/world/world.hpp"
+#include "../src/core/entities/entity.hpp"
+#include "../include/agar_server/math_utils.hpp"
 #include <vector>
 #include <cmath>
 #include <algorithm>

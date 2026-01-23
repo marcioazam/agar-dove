@@ -6,9 +6,9 @@
  * of the game tick scheduler system.
  */
 
-#include "../shared/game_tick.hpp"
-#include "../shared/world.hpp"
-#include "../shared/aoi_manager.hpp"
+#include "../src/core/game_tick/game_tick.hpp"
+#include "../src/core/world/world.hpp"
+#include "../src/spatial/aoi/aoi_manager.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <boost/asio.hpp>
 #include <chrono>

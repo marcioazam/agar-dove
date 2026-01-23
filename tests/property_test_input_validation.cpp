@@ -13,8 +13,8 @@
 
 #include <catch2/catch_all.hpp>
 #include <rapidcheck.h>
-#include "../shared/protocol.hpp"
-#include "../shared/math.hpp"
+#include "../src/network/protocol/protocol.hpp"
+#include "../include/agar_server/math_utils.hpp"
 #include <vector>
 #include <cstring>
 #include <limits>

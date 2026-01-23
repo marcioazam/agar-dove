@@ -7,7 +7,7 @@
  * the full RapidCheck framework.
  */
 
-#include "../shared/math.hpp"
+#include "../include/agar_server/math_utils.hpp"
 #include <iostream>
 #include <cassert>
 #include <random>

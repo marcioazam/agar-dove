@@ -9,8 +9,8 @@
  * and that ID assignment is consistent and collision-free across all entity types.
  */
 
-#include "../shared/world.hpp"
-#include "../shared/entity.hpp"
+#include "../src/core/world/world.hpp"
+#include "../src/core/entities/entity.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <rapidcheck.h>
 #include <set>

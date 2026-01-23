@@ -8,8 +8,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_approx.hpp>
-#include "../shared/spatial_grid.hpp"
-#include "../shared/entity.hpp"
+#include "../src/spatial/grid/spatial_grid.hpp"
+#include "../src/core/entities/entity.hpp"
 #include <memory>
 #include <vector>
 

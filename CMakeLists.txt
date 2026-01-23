@@ -1,178 +1,257 @@
-cmake_minimum_required(VERSION 3.20)
-project(agar-lite-server VERSION 1.0.0 LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.16)
+project(agar-lite VERSION 1.0.0 LANGUAGES CXX)
 
 # Set C++20 standard
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Set default build type to Release if not specified
+# Set build type if not specified
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-# Compiler-specific flags
-if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-    # Common flags for GCC and Clang
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra -Wpedantic")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-unused-parameter")
-    
-    # Debug flags
-    set(CMAKE_CXX_FLAGS_DEBUG "-g -O0 -DDEBUG")
-    
-    # Release flags with optimization
-    set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG -march=native")
-    
-    # RelWithDebInfo flags
-    set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O2 -g -DNDEBUG")
-    
-elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    # MSVC flags
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /W4")
-    set(CMAKE_CXX_FLAGS_DEBUG "/Od /Zi /DDEBUG")
+# Compiler flags
+if(MSVC)
+    set(CMAKE_CXX_FLAGS_DEBUG "/Od /Zi /W4")
     set(CMAKE_CXX_FLAGS_RELEASE "/O2 /DNDEBUG")
-    set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "/O2 /Zi /DNDEBUG")
+else()
+    set(CMAKE_CXX_FLAGS_DEBUG "-g -O0 -Wall -Wextra -Wpedantic")
+    set(CMAKE_CXX_FLAGS_RELEASE "-O3 -DNDEBUG")
 endif()
 
-# Find required packages
-find_package(Boost REQUIRED COMPONENTS system)
-find_package(Threads REQUIRED)
+# Output directories
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
-# Include directories
-include_directories(${CMAKE_SOURCE_DIR}/shared)
-include_directories(${CMAKE_SOURCE_DIR}/server)
+# ==============================================================================
+# Find Required Packages
+# ==============================================================================
+
+# SDL2 for client
+find_package(SDL2 CONFIG COMPONENTS SDL2)
+find_package(SDL2 CONFIG COMPONENTS SDL2main)
+
+# Boost for server (required)
+find_package(Boost 1.70 COMPONENTS system thread QUIET)
+
+# OpenSSL for TLS (required for production)
+find_package(OpenSSL QUIET)
+
+# Find ASIO (header-only library) - fallback if Boost.Asio not available
+find_path(ASIO_INCLUDE_DIR
+    NAMES asio.hpp
+    PATHS
+        /usr/include
+        /usr/local/include
+        ${CMAKE_SOURCE_DIR}/third_party/asio/include
+    DOC "ASIO standalone include directory"
+)
+
+if(NOT ASIO_INCLUDE_DIR AND NOT Boost_FOUND)
+    message(WARNING "Neither Boost.Asio nor standalone ASIO found.")
+    add_library(asio INTERFACE)
+else()
+    add_library(asio INTERFACE)
+    if(ASIO_INCLUDE_DIR)
+        target_include_directories(asio INTERFACE ${ASIO_INCLUDE_DIR})
+        target_compile_definitions(asio INTERFACE ASIO_STANDALONE)
+    endif()
+endif()
+
+# ==============================================================================
+# Include Directories
+# ==============================================================================
+
+include_directories(${CMAKE_SOURCE_DIR})
 include_directories(${CMAKE_SOURCE_DIR}/include)
+include_directories(${CMAKE_SOURCE_DIR}/shared)
+include_directories(${CMAKE_SOURCE_DIR}/client)
 include_directories(${CMAKE_SOURCE_DIR}/src)
 
-# Shared library for common utilities
-file(GLOB_RECURSE SHARED_SOURCES "shared/*.cpp" "shared/*.hpp")
-file(GLOB_RECURSE INFRASTRUCTURE_SOURCES "src/utils/*.cpp" "src/utils/*.hpp")
-set(ALL_SHARED_SOURCES ${SHARED_SOURCES} ${INFRASTRUCTURE_SOURCES})
+# ==============================================================================
+# Shared Library (header-only protocol and math utilities)
+# ==============================================================================
 
-if(ALL_SHARED_SOURCES)
-    add_library(agar-shared STATIC ${ALL_SHARED_SOURCES})
-    target_link_libraries(agar-shared PUBLIC Boost::system Threads::Threads)
-    target_include_directories(agar-shared PUBLIC 
-        ${CMAKE_SOURCE_DIR}/shared
-        ${CMAKE_SOURCE_DIR}/include
-        ${CMAKE_SOURCE_DIR}/src
-        ${Boost_INCLUDE_DIRS}
-    )
+add_library(agar-shared INTERFACE)
+target_include_directories(agar-shared INTERFACE
+    ${CMAKE_SOURCE_DIR}/shared
+    ${CMAKE_SOURCE_DIR}/include
+)
+
+# Main client executable
+add_executable(agar-client
+    client/main.cpp
+    client/render.cpp
+    client/net.cpp
+    client/input.cpp
+    client/game-state.cpp
+    client/performance.cpp
+    client/error-handling.cpp
+)
+
+# Link libraries to client
+target_link_libraries(agar-client PRIVATE agar-shared)
+target_link_libraries(agar-client PRIVATE asio)
+
+# SDL2 linking
+if(TARGET SDL2::SDL2main)
+    target_link_libraries(agar-client PRIVATE SDL2::SDL2main)
+endif()
+if(TARGET SDL2::SDL2)
+    target_link_libraries(agar-client PRIVATE SDL2::SDL2)
+else()
+    message(WARNING "SDL2 not found. Please install SDL2 development libraries.")
 endif()
 
-# Server executable
-file(GLOB_RECURSE SERVER_SOURCES "server/*.cpp" "server/*.hpp")
-if(SERVER_SOURCES)
-    add_executable(agar-lite-server ${SERVER_SOURCES})
-    
-    # Link libraries
-    target_link_libraries(agar-lite-server PRIVATE 
-        Boost::system 
-        Threads::Threads
+# Platform-specific libraries
+if(WIN32)
+    target_link_libraries(agar-client PRIVATE ws2_32 wsock32)
+elseif(UNIX)
+    target_link_libraries(agar-client PRIVATE pthread)
+endif()
+
+# ==============================================================================
+# Server Library and Executable
+# ==============================================================================
+
+option(BUILD_SERVER "Build server executable" ON)
+
+if(BUILD_SERVER AND Boost_FOUND)
+    message(STATUS "Building server with Boost ${Boost_VERSION}")
+
+    # Server core library
+    add_library(agar-server-lib STATIC
+        # Configuration
+        src/config/server_config.cpp
+
+        # Network server
+        src/network/server/network_server.cpp
+        src/network/connection/connection_manager.cpp
+        src/network/protocol/protocol_handler.cpp
+        src/network/health_check_server.cpp
+
+        # TLS support
+        src/network/tls/tls_config.cpp
+        src/network/tls/tls_context_manager.cpp
+
+        # Core components
+        src/core/game_tick/game_tick.cpp
+        src/core/game_tick/input_processor.cpp
+        src/core/game_tick/tick_scheduler.cpp
+        src/core/game_tick/game_state_updater.cpp
+        src/core/game_tick/event_processor.cpp
+        src/core/game_tick/game_tick_factory.cpp
+        src/core/world/world.cpp
+        src/core/world/world_state.cpp
+        src/core/world/world_manager.cpp
+        src/core/world/world_component_factory.cpp
+        src/core/entities/entity_manager.cpp
+
+        # Spatial systems
+        src/spatial/spatial_manager.cpp
+        src/spatial/aoi/aoi_manager.cpp
     )
-    
-    # Link shared library if it exists
-    if(TARGET agar-shared)
-        target_link_libraries(agar-lite-server PRIVATE agar-shared)
+
+    target_include_directories(agar-server-lib PUBLIC
+        ${CMAKE_SOURCE_DIR}/include
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/shared
+        ${Boost_INCLUDE_DIRS}
+    )
+
+    target_link_libraries(agar-server-lib PUBLIC
+        agar-shared
+        Boost::system
+        Boost::thread
+    )
+
+    # Link OpenSSL if available
+    if(OpenSSL_FOUND)
+        target_link_libraries(agar-server-lib PUBLIC
+            OpenSSL::SSL
+            OpenSSL::Crypto
+        )
+        target_compile_definitions(agar-server-lib PUBLIC AGAR_TLS_ENABLED)
+        message(STATUS "TLS support enabled with OpenSSL ${OPENSSL_VERSION}")
+    else()
+        message(WARNING "OpenSSL not found - TLS support disabled")
     endif()
-    
-    target_include_directories(agar-lite-server PRIVATE 
-        ${CMAKE_SOURCE_DIR}/server
-        ${CMAKE_SOURCE_DIR}/shared
-        ${CMAKE_SOURCE_DIR}/include
-        ${CMAKE_SOURCE_DIR}/src
-        ${Boost_INCLUDE_DIRS}
+
+    # Platform-specific libraries for server
+    if(WIN32)
+        target_link_libraries(agar-server-lib PUBLIC ws2_32 wsock32)
+    elseif(UNIX)
+        target_link_libraries(agar-server-lib PUBLIC pthread)
+    endif()
+
+    # Server executable
+    add_executable(agar-server
+        server/main.cpp
     )
+
+    target_link_libraries(agar-server PRIVATE agar-server-lib)
+
+    # Install server
+    install(TARGETS agar-server
+        RUNTIME DESTINATION bin
+    )
+
+else()
+    if(NOT Boost_FOUND)
+        message(WARNING "Boost not found - server will not be built")
+        message(STATUS "Install Boost: vcpkg install boost-asio boost-system boost-thread")
+    endif()
 endif()
 
-# Testing configuration
-option(BUILD_TESTS "Build tests" ON)
+# ==============================================================================
+# Testing (optional)
+# ==============================================================================
 
+option(BUILD_TESTS "Build test suite" OFF)
 if(BUILD_TESTS)
-    # Find testing frameworks
-    find_package(Catch2 QUIET)
-    
-    if(NOT Catch2_FOUND)
-        # Download and build Catch2 if not found
-        include(FetchContent)
-        FetchContent_Declare(
-            Catch2
-            GIT_REPOSITORY https://github.com/catchorg/Catch2.git
-            GIT_TAG v3.4.0
-        )
-        FetchContent_MakeAvailable(Catch2)
-    endif()
-    
-    # Try to find RapidCheck for property-based testing
-    find_package(PkgConfig QUIET)
-    if(PkgConfig_FOUND)
-        pkg_check_modules(RAPIDCHECK QUIET rapidcheck)
-    endif()
-    
-    if(NOT RAPIDCHECK_FOUND)
-        # Download and build RapidCheck if not found
-        include(FetchContent)
-        FetchContent_Declare(
-            rapidcheck
-            GIT_REPOSITORY https://github.com/emil-e/rapidcheck.git
-            GIT_TAG master
-        )
-        FetchContent_MakeAvailable(rapidcheck)
-    endif()
-    
-    # Test executable
-    file(GLOB_RECURSE TEST_SOURCES "tests/*.cpp" "tests/*.hpp")
-    if(TEST_SOURCES)
-        add_executable(agar-tests ${TEST_SOURCES})
-        
-        target_link_libraries(agar-tests PRIVATE 
-            Catch2::Catch2WithMain
-            rapidcheck
-            Boost::system 
-            Threads::Threads
-        )
-        
-        # Link shared library if it exists
-        if(TARGET agar-shared)
-            target_link_libraries(agar-tests PRIVATE agar-shared)
-        endif()
-        
-        target_include_directories(agar-tests PRIVATE 
-            ${CMAKE_SOURCE_DIR}/tests
-            ${CMAKE_SOURCE_DIR}/server
-            ${CMAKE_SOURCE_DIR}/shared
-            ${CMAKE_SOURCE_DIR}/include
-            ${CMAKE_SOURCE_DIR}/src
-            ${Boost_INCLUDE_DIRS}
-        )
-        
-        # Enable testing
-        enable_testing()
-        add_test(NAME agar-unit-tests COMMAND agar-tests)
-        
-        # Add property-based test configuration
-        add_test(NAME agar-property-tests COMMAND agar-tests "[property]")
+    enable_testing()
+    if(EXISTS ${CMAKE_SOURCE_DIR}/tests/CMakeLists.txt)
+        add_subdirectory(tests)
+    else()
+        message(WARNING "Tests directory exists but no CMakeLists.txt found")
     endif()
 endif()
 
-# Installation configuration
-install(TARGETS agar-lite-server
+# Installation
+install(TARGETS agar-client
     RUNTIME DESTINATION bin
 )
 
-# CPack configuration for packaging
-set(CPACK_PACKAGE_NAME "agar-lite-server")
-set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "High-performance multiplayer real-time game server")
-set(CPACK_PACKAGE_VENDOR "Agar-lite Team")
-include(CPack)
+# ==============================================================================
+# Configuration Summary
+# ==============================================================================
 
-# Print configuration summary
 message(STATUS "")
-message(STATUS "Agar-lite Server Configuration Summary:")
-message(STATUS "  Build type: ${CMAKE_BUILD_TYPE}")
-message(STATUS "  C++ standard: ${CMAKE_CXX_STANDARD}")
-message(STATUS "  Compiler: ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}")
-message(STATUS "  Boost version: ${Boost_VERSION}")
-message(STATUS "  Build tests: ${BUILD_TESTS}")
+message(STATUS "╔══════════════════════════════════════════════════════════════╗")
+message(STATUS "║              Agar-lite Build Configuration                   ║")
+message(STATUS "╠══════════════════════════════════════════════════════════════╣")
+message(STATUS "║  Build type:      ${CMAKE_BUILD_TYPE}")
+message(STATUS "║  C++ standard:    ${CMAKE_CXX_STANDARD}")
+message(STATUS "╠══════════════════════════════════════════════════════════════╣")
+message(STATUS "║  Client:")
+message(STATUS "║    SDL2:          ${SDL2_FOUND}")
+message(STATUS "║    ASIO:          ${ASIO_INCLUDE_DIR}")
+message(STATUS "╠══════════════════════════════════════════════════════════════╣")
+message(STATUS "║  Server:")
+message(STATUS "║    Boost:         ${Boost_FOUND}")
+if(Boost_FOUND)
+message(STATUS "║    Boost version: ${Boost_VERSION}")
+endif()
+message(STATUS "║    OpenSSL:       ${OPENSSL_FOUND}")
+if(OPENSSL_FOUND)
+message(STATUS "║    OpenSSL ver:   ${OPENSSL_VERSION}")
+message(STATUS "║    TLS support:   ENABLED")
+else()
+message(STATUS "║    TLS support:   DISABLED")
+endif()
+message(STATUS "╠══════════════════════════════════════════════════════════════╣")
+message(STATUS "║  Tests:           ${BUILD_TESTS}")
+message(STATUS "╚══════════════════════════════════════════════════════════════╝")
 message(STATUS "")
