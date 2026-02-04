@@ -1,0 +1,436 @@
+options:
+  dng_world: dungeon
+  dng_tick: 20 ticks
+  dng_hud_tick: 20 ticks
+
+# Debug runtime (evita warning "sempre false")
+# /dngdebug
+command /dngdebug:
+  permission: dungeon.admin
+  permission message: &cSem permissão.
+  trigger:
+    if {dng::debug} is not set:
+      set {dng::debug} to false
+    if {dng::debug} is true:
+      set {dng::debug} to false
+      send "&7[DNG] Debug: &cOFF"
+    else:
+      set {dng::debug} to true
+      send "&7[DNG] Debug: &aON"
+
+function dng_dbg(t: text):
+  if {dng::debug} is true:
+    broadcast "&8[DNGDBG] &7%{_t}%"
+
+# -------------------------
+# API DATA-ONLY (floors chamam isso)
+# -------------------------
+function dng_floor_register(floorId: text):
+  if "%{_floorId}%" is "":
+    stop
+  if {dng::floor::%{_floorId}%::enabled} is not set:
+    add "%{_floorId}%" to {dng::floors::*}
+  set {dng::floor::%{_floorId}%::enabled} to true
+  if {dng::floor::%{_floorId}%::world} is not set:
+    set {dng::floor::%{_floorId}%::world} to "{@dng_world}"
+
+function dng_floor_set_cuboid(floorId: text, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number):
+  set {dng::floor::%{_floorId}%::minX} to {_minX}
+  set {dng::floor::%{_floorId}%::minY} to {_minY}
+  set {dng::floor::%{_floorId}%::minZ} to {_minZ}
+  set {dng::floor::%{_floorId}%::maxX} to {_maxX}
+  set {dng::floor::%{_floorId}%::maxY} to {_maxY}
+  set {dng::floor::%{_floorId}%::maxZ} to {_maxZ}
+
+function dng_floor_set_spawn_conf(floorId: text, cdTicks: number, capTotal: number, amountPerTick: number):
+  set {dng::floor::%{_floorId}%::spawn::cdTicks} to {_cdTicks}
+  set {dng::floor::%{_floorId}%::spawn::capTotal} to {_capTotal}
+  set {dng::floor::%{_floorId}%::spawn::amountPerTick} to {_amountPerTick}
+
+function dng_floor_add_spawn(floorId: text, x: number, y: number, z: number):
+  add "%{_x}%|%{_y}%|%{_z}%" to {dng::floor::%{_floorId}%::spawns::*}
+
+function dng_floor_set_mob_type(floorId: text, mobType: text):
+  set {dng::floor::%{_floorId}%::mob::type} to "%{_mobType}%"
+
+function dng_floor_set_mob_stats(floorId: text, mobName: text, hp: number, atk: number, speedLevel: number):
+  set {dng::floor::%{_floorId}%::mob::name} to "%{_mobName}%"
+  set {dng::floor::%{_floorId}%::mob::hp} to {_hp}
+  set {dng::floor::%{_floorId}%::mob::atk} to {_atk}
+  set {dng::floor::%{_floorId}%::mob::speed} to {_speedLevel}
+
+function dng_floor_drop_add(floorId: text, chancePercent: number, dropText: text):
+  add "%{_chancePercent}%|%{_dropText}%" to {dng::floor::%{_floorId}%::drops::*}
+
+function dng_floor_set_points(floorId: text, pointsPerKill: number):
+  set {dng::floor::%{_floorId}%::points_per_kill} to {_pointsPerKill}
+
+function dng_floor_set_boss_cmd(floorId: text, bossCmd: text, cost: number, cooldownSeconds: number, autoInvoke: boolean):
+  set {dng::floor::%{_floorId}%::boss::cmd} to "%{_bossCmd}%"
+  set {dng::floor::%{_floorId}%::boss::cost} to {_cost}
+  set {dng::floor::%{_floorId}%::boss::cooldown} to {_cooldownSeconds}
+  set {dng::floor::%{_floorId}%::boss::auto} to {_autoInvoke}
+
+# -------------------------
+# Core utils
+# -------------------------
+function dng_floor_world(floorId: text) :: text:
+  if {dng::floor::%{_floorId}%::world} is set:
+    return {dng::floor::%{_floorId}%::world}
+  return "{@dng_world}"
+
+function dng_in_floor(floorId: text, l: location) :: boolean:
+  if {_l} is not set:
+    return false
+
+  set {_wName} to dng_floor_world({_floorId})
+  if name of world of {_l} is not "%{_wName}%":
+    return false
+
+  if {dng::floor::%{_floorId}%::minX} is not set:
+    return false
+
+  set {_x} to x-coordinate of {_l}
+  set {_y} to y-coordinate of {_l}
+  set {_z} to z-coordinate of {_l}
+
+  set {_minX} to {dng::floor::%{_floorId}%::minX}
+  set {_maxX} to {dng::floor::%{_floorId}%::maxX}
+  set {_minY} to {dng::floor::%{_floorId}%::minY}
+  set {_maxY} to {dng::floor::%{_floorId}%::maxY}
+  set {_minZ} to {dng::floor::%{_floorId}%::minZ}
+  set {_maxZ} to {dng::floor::%{_floorId}%::maxZ}
+
+  if {_x} < {_minX}:
+    return false
+  if {_x} > {_maxX}:
+    return false
+  if {_y} < {_minY}:
+    return false
+  if {_y} > {_maxY}:
+    return false
+  if {_z} < {_minZ}:
+    return false
+  if {_z} > {_maxZ}:
+    return false
+
+  return true
+
+function dng_floor_has_player(floorId: text) :: boolean:
+  set {_wName} to dng_floor_world({_floorId})
+  loop all players in world "%{_wName}%":
+    if dng_in_floor({_floorId}, location of loop-player) is true:
+      return true
+  return false
+
+# Em vez de retornar location/null, retornamos TEXT (ou "" se não tiver spawn)
+function dng_floor_random_spawn_key(floorId: text) :: text:
+  if {dng::floor::%{_floorId}%::spawns::*} is not set:
+    return ""
+  set {_pick} to random element out of {dng::floor::%{_floorId}%::spawns::*}
+  if {_pick} is not set:
+    return ""
+  return "%{_pick}%"
+
+function dng_hp_to_hearts(hp: number) :: number:
+  set {_t} to {_hp}
+  set {_h} to 0
+  while {_t} > 0:
+    subtract 2 from {_t}
+    add 1 to {_h}
+  return {_h}
+
+function dng_update_mob_hud(e: living entity):
+  if {_e} is not set:
+    stop
+  set {_u} to uuid of {_e}
+  if {dng::mob::atk::%{_u}%} is not set:
+    stop
+  if {dng::mob::hpmax::%{_u}%} is not set:
+    stop
+
+  set {_atk} to {dng::mob::atk::%{_u}%}
+  set {_hp} to health of {_e}
+  set {_maxhp} to {dng::mob::hpmax::%{_u}%}
+
+  set {_curH} to dng_hp_to_hearts({_hp})
+  set {_maxH} to dng_hp_to_hearts({_maxhp})
+
+  set {_nm} to name of {_e}
+  if {_nm} is not set:
+    set {_nm} to "Mob"
+
+  set name of {_e} to "&f%{_nm}% &c%{_curH}%/%{_maxH}%❤ &7ATK %{_atk}%"
+  show the custom name of {_e}
+
+function dng_register_spawned_mob(e: living entity, floorId: text):
+  if {_e} is not set:
+    stop
+  set {_u} to uuid of {_e}
+  set {dng::mob::floor::%{_u}%} to "%{_floorId}%"
+
+  set {_hpmax} to {dng::floor::%{_floorId}%::mob::hp}
+  set {_atk} to {dng::floor::%{_floorId}%::mob::atk}
+  if {_hpmax} is not set:
+    set {_hpmax} to 20
+  if {_atk} is not set:
+    set {_atk} to 1
+
+  set {dng::mob::atk::%{_u}%} to {_atk}
+  set {dng::mob::hpmax::%{_u}%} to {_hpmax}
+
+  set max health of {_e} to {_hpmax}
+  set health of {_e} to {_hpmax}
+
+  if {dng::floor::%{_floorId}%::mob::name} is set:
+    set name of {_e} to {dng::floor::%{_floorId}%::mob::name}
+  else:
+    set name of {_e} to "Mob"
+
+  if {dng::floor::%{_floorId}%::mob::speed} is set:
+    set {_spd} to {dng::floor::%{_floorId}%::mob::speed}
+    if {_spd} > 0:
+      apply speed {_spd} to {_e} for 999999 seconds
+
+  add 1 to {dng::floor::%{_floorId}%::alive}
+  wait 1 tick
+  dng_update_mob_hud({_e})
+
+function dng_cleanup_mob(mobUUID: text):
+  delete {dng::mob::atk::%{_mobUUID}%}
+  delete {dng::mob::hpmax::%{_mobUUID}%}
+  delete {dng::mob::floor::%{_mobUUID}%}
+
+# Spawn por string: precisa mapear
+function dng_spawn_mob(typeText: text, l: location) :: living entity:
+  if "%{_typeText}%" is "zombie":
+    spawn 1 zombie at {_l}
+    return last spawned entity
+  if "%{_typeText}%" is "skeleton":
+    spawn 1 skeleton at {_l}
+    return last spawned entity
+  if "%{_typeText}%" is "slime":
+    spawn 1 slime at {_l}
+    return last spawned entity
+  if "%{_typeText}%" is "spider":
+    spawn 1 spider at {_l}
+    return last spawned entity
+  if "%{_typeText}%" is "creeper":
+    spawn 1 creeper at {_l}
+    return last spawned entity
+
+  # fallback seguro
+  spawn 1 zombie at {_l}
+  return last spawned entity
+
+function dng_run_boss_cmd(p: player, floorId: text):
+  if {dng::floor::%{_floorId}%::boss::cmd} is not set:
+    send "&cBoss não configurado nesse andar." to {_p}
+    stop
+
+  set {_cmd} to {dng::floor::%{_floorId}%::boss::cmd}
+
+  # IMPORTANT: usar %% pra manter literal %player% e %floor% no texto
+  replace all "%%player%%" with "%name of {_p}%" in {_cmd}
+  replace all "%%floor%%" with "%{_floorId}%" in {_cmd}
+
+  execute console command "%{_cmd}%"
+  send "&aBoss invocado do Andar %{_floorId}%!" to {_p}
+
+function dng_try_autoboss(p: player, floorId: text):
+  if {_p} is not set:
+    stop
+  if {dng::floor::%{_floorId}%::boss::auto} is not true:
+    stop
+  if dng_in_floor({_floorId}, location of {_p}) is false:
+    stop
+
+  set {_cost} to {dng::floor::%{_floorId}%::boss::cost}
+  if {_cost} is not set:
+    stop
+  if {_cost} <= 0:
+    stop
+
+  set {_u} to "%uuid of {_p}%"
+  set {_pts} to {dng::points::floor::%{_floorId}%::%{_u}%}
+  if {_pts} is not set:
+    set {_pts} to 0
+  if {_pts} < {_cost}:
+    stop
+
+  # cooldown
+  set {_cd} to {dng::floor::%{_floorId}%::boss::cooldown}
+  if {_cd} is not set:
+    set {_cd} to 0
+
+  if {_cd} > 0:
+    if {dng::boss::cd::%{_floorId}%} is set:
+      set {_cdSpan} to {_cd} seconds
+      if difference between now and {dng::boss::cd::%{_floorId}%} is less than {_cdSpan}:
+        stop
+
+  if {dng::boss::lock::%{_floorId}%} is true:
+    stop
+  set {dng::boss::lock::%{_floorId}%} to true
+
+  remove {_cost} from {dng::points::floor::%{_floorId}%::%{_u}%}
+  set {dng::boss::cd::%{_floorId}%} to now
+
+  dng_run_boss_cmd({_p}, {_floorId})
+
+  wait 10 ticks
+  delete {dng::boss::lock::%{_floorId}%}
+
+# =========================
+# ENGINE: Spawn loop
+# =========================
+every {@dng_tick}:
+  if {dng::floors::*} is not set:
+    stop
+
+  loop {dng::floors::*}:
+    set {_fid} to loop-value
+
+    if {dng::floor::%{_fid}%::enabled} is true:
+      if dng_floor_has_player("%{_fid}%") is true:
+
+        if {dng::floor::%{_fid}%::spawn::cdTicks} is set:
+          if {dng::floor::%{_fid}%::spawn::capTotal} is set:
+            if {dng::floor::%{_fid}%::spawn::amountPerTick} is set:
+              if {dng::floor::%{_fid}%::mob::type} is set:
+
+                if {dng::floor::%{_fid}%::spawn::cd} is not set:
+                  set {dng::floor::%{_fid}%::spawn::cd} to 0
+
+                if {dng::floor::%{_fid}%::spawn::cd} > 0:
+                  remove {@dng_tick} from {dng::floor::%{_fid}%::spawn::cd}
+                else:
+                  if {dng::floor::%{_fid}%::alive} is not set:
+                    set {dng::floor::%{_fid}%::alive} to 0
+
+                  set {_cap} to {dng::floor::%{_fid}%::spawn::capTotal}
+                  set {_amt} to {dng::floor::%{_fid}%::spawn::amountPerTick}
+                  set {_t} to {dng::floor::%{_fid}%::mob::type}
+
+                  loop {_amt} times:
+                    if {dng::floor::%{_fid}%::alive} < {_cap}:
+
+                      set {_k} to dng_floor_random_spawn_key("%{_fid}%")
+                      if "%{_k}%" is not "":
+                        set {_p::*} to {_k} split at "|"
+                        if {_p::3} is set:
+                          set {_x} to {_p::1} parsed as number
+                          set {_y} to {_p::2} parsed as number
+                          set {_z} to {_p::3} parsed as number
+
+                          set {_wName} to dng_floor_world("%{_fid}%")
+                          set {_loc} to location at {_x}, {_y}, {_z} in world "%{_wName}%"
+
+                          set {_m} to dng_spawn_mob("%{_t}%", {_loc})
+                          if {_m} is a living entity:
+                            dng_register_spawned_mob({_m}, "%{_fid}%")
+
+                  set {dng::floor::%{_fid}%::spawn::cd} to {dng::floor::%{_fid}%::spawn::cdTicks}
+
+# =========================
+# HUD do jogador (ActionBar)
+# =========================
+every {@dng_hud_tick}:
+  loop all players in world "{@dng_world}":
+    set {_p} to loop-player
+    set {_u} to "%uuid of {_p}%"
+
+    delete {_floorNow}
+    if {dng::floors::*} is set:
+      loop {dng::floors::*}:
+        set {_fid2} to loop-value-1
+        if {dng::floor::%{_fid2}%::enabled} is true:
+          if dng_in_floor("%{_fid2}%", location of {_p}) is true:
+            set {_floorNow} to "%{_fid2}%"
+
+    if {_floorNow} is not set:
+      delete {dng::hud::last::%{_u}%}
+      stop
+
+    set {_ranked} to {rank::%{_u}%::dungeon}
+    if {_ranked} is not set:
+      set {_ranked} to 0
+
+    set {_pts} to {dng::points::floor::%{_floorNow}%::%{_u}%}
+    if {_pts} is not set:
+      set {_pts} to 0
+
+    set {_msg} to "&a[DG] &fA%{_floorNow}% &7P:%{_ranked}% &7T:%{_pts}%"
+    if {dng::hud::last::%{_u}%} is not "%{_msg}%":
+      send action bar "%{_msg}%" to {_p}
+      set {dng::hud::last::%{_u}%} to "%{_msg}%"
+
+# =========================
+# Atualiza HUD do mob ao dano
+# =========================
+on damage:
+  if victim is not a living entity:
+    stop
+  if name of world of victim is not "{@dng_world}":
+    stop
+  wait 1 tick
+  dng_update_mob_hud(victim)
+
+# =========================
+# Death: drops + pontos + XP custom (sem orb) + cleanup
+# =========================
+on death of living entity:
+  if name of world of victim is not "{@dng_world}":
+    stop
+
+  set {_mu} to "%uuid of victim%"
+  if {dng::mob::floor::%{_mu}%} is not set:
+    stop
+
+  set {_fid} to {dng::mob::floor::%{_mu}%}
+
+  # sem drop vanilla
+  clear drops
+
+  # drops custom + XP custom via "xp:<n>"
+  if {dng::floor::%{_fid}%::drops::*} is set:
+    loop {dng::floor::%{_fid}%::drops::*}:
+      set {_line} to "%loop-value%"
+      set {_parts::*} to {_line} split at "|"
+      if {_parts::2} is set:
+        set {_ch} to {_parts::1} parsed as number
+        set {_dt} to "%{_parts::2}%"
+        set {_roll} to random integer between 1 and 100
+
+        if {_roll} <= {_ch}:
+          # XP custom: "xp:25"
+          if "%{_dt}%" starts with "xp:":
+            if attacker is a player:
+              set {_xpText} to "%{_dt}%"
+              replace all "xp:" with "" in {_xpText}
+              set {_xp} to {_xpText} parsed as number
+              if {_xp} > 0:
+                add {_xp} to experience of attacker
+          else:
+            drop {_dt} at location of victim
+
+  # pontos por kill -> pontos do andar -> tenta boss
+  if attacker is a player:
+    set {_p} to attacker
+    set {_pu} to "%uuid of {_p}%"
+
+    set {_add} to {dng::floor::%{_fid}%::points_per_kill}
+    if {_add} is not set:
+      set {_add} to 0
+
+    if {_add} > 0:
+      add {_add} to {dng::points::floor::%{_fid}%::%{_pu}%}
+      dng_try_autoboss({_p}, "%{_fid}%")
+
+  # alive--
+  if {dng::floor::%{_fid}%::alive} is set:
+    subtract 1 from {dng::floor::%{_fid}%::alive}
+    if {dng::floor::%{_fid}%::alive} < 0:
+      set {dng::floor::%{_fid}%::alive} to 0
+
+  dng_cleanup_mob({_mu})
