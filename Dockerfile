@@ -4,7 +4,7 @@
 # ============================================================================
 # Build Stage - Full toolchain for compilation
 # ============================================================================
-FROM ubuntu:22.04 AS builder
+FROM ubuntu:24.04 AS builder
 
 # Set build arguments
 ARG BUILD_TYPE=Release
@@ -138,7 +138,7 @@ CMD ["--config", "/etc/agar-lite/server-config.json"]
 # ============================================================================
 # Development Stage - For development and debugging
 # ============================================================================
-FROM ubuntu:22.04 AS development
+FROM ubuntu:24.04 AS development
 
 # Install runtime dependencies and debugging tools
 RUN apt-get update && apt-get install -y --no-install-recommends \
