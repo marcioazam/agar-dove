@@ -1,0 +1,47 @@
+name: "CodeQL Security Analysis Configuration"
+
+# Disable default queries and use security-focused queries
+disable-default-queries: false
+
+# Additional query packs for enhanced security analysis
+packs:
+  - codeql/cpp-queries:Security
+  - codeql/cpp-queries:AlertSuppression
+
+# Custom queries for game server specific security issues
+queries:
+  - name: custom-security-queries
+    uses: ./.github/security/custom-queries/
+
+# Path filters to focus on security-critical code
+paths:
+  - src/
+  - include/
+  - client/
+  - server/
+  - shared/
+
+# Ignore paths that don't need security analysis
+paths-ignore:
+  - tests/
+  - docs/
+  - build/
+  - third_party/
+  - "**/*.md"
+  - "**/*.txt"
+
+# Query filters to reduce noise
+query-filters:
+  - exclude:
+      id: cpp/unused-local-variable
+  - exclude:
+      id: cpp/empty-block
+  - include:
+      severity: error
+  - include:
+      security-severity: high
+  - include:
+      security-severity: critical
+
+# Build configuration
+build-mode: manual

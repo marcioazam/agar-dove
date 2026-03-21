@@ -89,7 +89,7 @@ public:
      * @param header Message header to validate
      * @return Result indicating success or validation errors
      */
-    virtual Result<void> validate_message_header(const MessageHeader& header) = 0;
+    virtual Result<void> validate_message_header(const ProtocolHeader& header) = 0;
     
     /**
      * @brief Set handler for join requests
@@ -132,7 +132,7 @@ public:
         const std::vector<uint32_t>& removed_ids,
         const std::vector<EntityData>& updated_entities) override;
 
-    Result<void> validate_message_header(const MessageHeader& header) override;
+    Result<void> validate_message_header(const ProtocolHeader& header) override;
     void set_join_request_handler(JoinRequestHandler handler) override;
     void set_input_handler(InputHandler handler) override;
 
@@ -150,7 +150,7 @@ private:
     Result<std::vector<uint8_t>> serialize_message(const T& message);
     
     static constexpr size_t MAX_MESSAGE_SIZE = 65535;
-    static constexpr size_t MIN_MESSAGE_SIZE = sizeof(MessageHeader);
+    static constexpr size_t MIN_MESSAGE_SIZE = sizeof(ProtocolHeader);
 };
 
 } // namespace agar

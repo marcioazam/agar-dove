@@ -1,5 +1,10 @@
+# Windows reserved device names
+nul
+
 # Build artifacts
 build/
+build2/
+build3/
 bin/
 lib/
 *.exe
@@ -71,8 +76,10 @@ cmake-build-*/
 ehthumbs.db
 Thumbs.db
 
-# Logs
+# Logs and output files
 *.log
+*_log.txt
+*_output.log
 
 # Package managers
 conan.lock

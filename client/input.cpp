@@ -2,14 +2,25 @@
 
 #include <iostream>
 #include <algorithm>
+#include <cmath>
+#include <chrono>
+
+// Platform-specific includes for message pump
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 // Define M_PI if not available
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
 
+// Include real SDL2 headers when available
+#ifdef SDL2_FOUND
+#include <SDL2/SDL.h>
+#else
 // Mock SDL2 definitions for compilation when SDL2 is not available
-#ifndef SDL_QUIT
 #define SDL_QUIT 0x100
 #define SDL_KEYDOWN 0x300
 #define SDL_MOUSEMOTION 0x400
@@ -37,17 +48,38 @@ namespace agar {
 
 // Mock SDL functions
 inline int SDL_PollEvent(agar::SDL_Event* event) {
-    // Return 0 to indicate no events
+    // Process Windows messages to prevent window freezing
+#ifdef _WIN32
+    MSG msg;
+    while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessage(&msg);
+        if (msg.message == WM_QUIT) {
+            event->type = SDL_QUIT;
+            return 1;
+        }
+    }
+#endif
     (void)event; // Suppress unused parameter warning
     return 0;
 }
 
+// Simulated mouse position for movement when SDL2 is not available
+// This creates a circular movement pattern
 inline int SDL_GetMouseState(int* x, int* y) {
-    if (x) *x = 640;
-    if (y) *y = 360;
+    static auto startTime = std::chrono::high_resolution_clock::now();
+    auto now = std::chrono::high_resolution_clock::now();
+    float elapsed = std::chrono::duration<float>(now - startTime).count();
+
+    // Move in a circle around the center (radius 200 pixels, 10 seconds per rotation)
+    float angle = elapsed * 0.628f;  // 2*PI / 10 seconds
+    float radius = 200.0f;
+
+    if (x) *x = 640 + static_cast<int>(radius * std::cos(angle));
+    if (y) *y = 360 + static_cast<int>(radius * std::sin(angle));
     return 0;
 }
-#endif
+#endif // SDL2_FOUND
 
 namespace agar {
 
@@ -94,53 +126,52 @@ void InputManager::Shutdown() {
 
 bool InputManager::ProcessEvents() {
     if (!m_initialized) {
-        return false;
+        // Not initialized - return true to continue (not a quit request)
+        return true;
     }
-    
+
     SDL_Event event;
-    bool eventsProcessed = false;
-    
+
     while (SDL_PollEvent(&event)) {
-        eventsProcessed = true;
-        
         switch (event.type) {
             case SDL_QUIT:
                 m_shouldQuit = true;
                 break;
-                
+
             case SDL_KEYDOWN:
                 ProcessKeyDown(event.key.keysym.sym);
                 break;
-                
+
             case SDL_MOUSEMOTION:
                 if (m_hasFocus) {
                     ProcessMouseMotion(event.motion.x, event.motion.y);
                 }
                 break;
-                
+
             case SDL_WINDOWEVENT:
                 ProcessWindowEvent(event.window.event);
                 break;
-                
+
             default:
                 // Ignore other events
                 break;
         }
     }
-    
+
     // If we have focus, also check current mouse position
     // This ensures we get mouse position even without motion events
     if (m_hasFocus) {
         int mouseX, mouseY;
         SDL_GetMouseState(&mouseX, &mouseY);
-        
+
         // Only process if position changed
         if (mouseX != m_lastMouseX || mouseY != m_lastMouseY) {
             ProcessMouseMotion(mouseX, mouseY);
         }
     }
-    
-    return eventsProcessed;
+
+    // Return true to continue, false only if quit is requested
+    return !m_shouldQuit;
 }
 
 InputState InputManager::GetInputState() const {

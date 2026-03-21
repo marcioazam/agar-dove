@@ -9,7 +9,7 @@
 #pragma once
 
 #include "protocol_core.hpp"
-#include "../../../include/agar_server/vec2.hpp"
+#include "agar_server/vec2.hpp"
 #include <cstdint>
 #include <cstring>
 #include <algorithm>

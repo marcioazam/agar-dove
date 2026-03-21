@@ -11,7 +11,7 @@
 #include "world_state.hpp"
 #include "entity_manager.hpp"
 #include "spatial_manager.hpp"
-#include "../../include/agar_server/result.hpp"
+#include "agar_server/result.hpp"
 #include <memory>
 
 namespace agar {

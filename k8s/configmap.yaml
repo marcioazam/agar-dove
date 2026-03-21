@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agar-server-config
+  namespace: agar-lite
+  labels:
+    app: agar-server
+    component: config
+data:
+  server-config.json: |
+    {
+      "server": {
+        "host": "0.0.0.0",
+        "port": 8080,
+        "max_connections": 1000,
+        "thread_pool_size": 4,
+        "enable_tls": true,
+        "tls_cert_path": "/etc/agar-lite/certs/server.crt",
+        "tls_key_path": "/etc/agar-lite/certs/server.key"
+      },
+      "game": {
+        "world_width": 2000,
+        "world_height": 2000,
+        "tick_rate": 60,
+        "max_players": 100,
+        "food_spawn_rate": 10,
+        "player_start_mass": 10
+      },
+      "monitoring": {
+        "metrics_port": 8081,
+        "health_check_port": 8081,
+        "prometheus_enabled": true,
+        "tracing_enabled": true,
+        "log_level": "INFO"
+      },
+      "security": {
+        "rate_limiting": {
+          "enabled": true,
+          "requests_per_second": 100,
+          "burst_size": 200
+        },
+        "authentication": {
+          "enabled": false,
+          "jwt_secret_path": "/var/secrets/jwt-secret"
+        }
+      },
+      "performance": {
+        "arena_allocator": {
+          "enabled": true,
+          "initial_size_mb": 64,
+          "max_size_mb": 512
+        },
+        "spatial_optimization": {
+          "enabled": true,
+          "grid_size": 100,
+          "max_entities_per_cell": 50
+        }
+      }
+    }
+  
+  logging.conf: |
+    # Logging configuration
+    [loggers]
+    keys=root,agar
+    
+    [handlers]
+    keys=console,file
+    
+    [formatters]
+    keys=detailed
+    
+    [logger_root]
+    level=INFO
+    handlers=console
+    
+    [logger_agar]
+    level=INFO
+    handlers=console,file
+    qualname=agar
+    propagate=0
+    
+    [handler_console]
+    class=StreamHandler
+    level=INFO
+    formatter=detailed
+    args=(sys.stdout,)
+    
+    [handler_file]
+    class=FileHandler
+    level=INFO
+    formatter=detailed
+    args=('/var/log/agar-lite/server.log',)
+    
+    [formatter_detailed]
+    format=%(asctime)s %(name)-12s %(levelname)-8s %(message)s

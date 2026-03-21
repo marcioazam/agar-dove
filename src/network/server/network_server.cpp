@@ -32,8 +32,8 @@ NetworkServer::NetworkServer(boost::asio::io_context& io_context,
         tls_context_manager_ = std::make_shared<TlsContextManager>(*config_.tls_config);
     }
 
-    setup_handlers();
-    setup_health_checks();
+    setupHandlers();
+    setupHealthChecks();
 }
 
 NetworkServer::NetworkServer(boost::asio::io_context& io_context, const NetworkServerConfig& config)
@@ -57,51 +57,55 @@ NetworkServer::NetworkServer(boost::asio::io_context& io_context, const NetworkS
         tls_context_manager_ = std::make_shared<TlsContextManager>(*config_.tls_config);
     }
 
-    setup_handlers();
-    setup_health_checks();
+    setupHandlers();
+    setupHealthChecks();
 }
 
 NetworkServer::~NetworkServer() {
     stop();
 }
 
-void NetworkServer::setup_handlers() {
+void NetworkServer::setupHandlers() {
     // Set up connection manager handlers
     connection_manager_->set_message_handler(
         [this](ClientId client_id, const std::vector<uint8_t>& message) {
-            handle_connection_message(client_id, message);
+            handleConnectionMessage(client_id, message);
         }
     );
     
     connection_manager_->set_disconnect_handler(
         [this](ClientId client_id) {
-            handle_connection_disconnect(client_id);
+            handleConnectionDisconnect(client_id);
         }
     );
-    
+
     // Set up protocol handler handlers
     protocol_handler_->set_join_request_handler(
         [this](ClientId client_id, const JoinRequest& request) {
-            handle_join_request(client_id, request);
+            handleJoinRequest(client_id, request);
         }
     );
-    
+
     protocol_handler_->set_input_handler(
         [this](ClientId client_id, const Input& input) {
-            handle_input(client_id, input);
+            handleInput(client_id, input);
         }
     );
 }
 
 Result<void> NetworkServer::start(const ServerConfig& config) {
     if (running_) {
-        return Result<void>::ok();
+        return Result<void>::success();
     }
-    
+
+    // Store world dimensions for JoinAccept responses
+    world_width_ = static_cast<uint16_t>(config.world.width);
+    world_height_ = static_cast<uint16_t>(config.world.height);
+
     try {
         // Create endpoint
         boost::asio::ip::tcp::endpoint endpoint(
-            boost::asio::ip::address::from_string(config_.bind_address),
+            boost::asio::ip::make_address(config_.bind_address),
             config_.port
         );
         
@@ -115,11 +119,15 @@ Result<void> NetworkServer::start(const ServerConfig& config) {
         acceptor_.bind(endpoint);
         acceptor_.listen();
 
+        std::cerr << "[DEBUG NS] Acceptor bound to " << acceptor_.local_endpoint().address().to_string()
+                  << ":" << acceptor_.local_endpoint().port() << std::endl;
+        std::cerr << "[DEBUG NS] io_context address in NetworkServer: " << &io_context_ << std::endl;
+
         // Initialize TLS if enabled
         if (config_.enable_tls) {
             auto tls_result = initializeTls();
             if (!tls_result.is_ok()) {
-                return Result<void>::error("Failed to initialize TLS: " + tls_result.error_or("Unknown error"));
+                return Result<void>::failure("Failed to initialize TLS: " + tls_result.error());
             }
             std::cout << "TLS/SSL encryption enabled" << std::endl;
         }
@@ -133,19 +141,19 @@ Result<void> NetworkServer::start(const ServerConfig& config) {
                   << std::endl;
 
         // Start accepting connections
-        start_accept();
+        startAccept();
         
-        return Result<void>::ok();
+        return Result<void>::success();
     }
     catch (const std::exception& e) {
         std::cerr << "Failed to start network server: " << e.what() << std::endl;
-        return Result<void>::error("Failed to start server: " + std::string(e.what()));
+        return Result<void>::failure("Failed to start server: " + std::string(e.what()));
     }
 }
 
 Result<void> NetworkServer::stop() {
     if (!running_ || stopping_.exchange(true)) {
-        return Result<void>::ok();
+        return Result<void>::success();
     }
     
     std::cout << "Stopping network server..." << std::endl;
@@ -163,7 +171,7 @@ Result<void> NetworkServer::stop() {
     running_ = false;
     std::cout << "Network server stopped" << std::endl;
     
-    return Result<void>::ok();
+    return Result<void>::success();
 }
 
 bool NetworkServer::is_running() const {
@@ -173,13 +181,13 @@ bool NetworkServer::is_running() const {
 Result<void> NetworkServer::broadcast_message(const IMessage& message) {
     // For now, this is a placeholder since IMessage interface needs implementation
     // In the actual implementation, we would serialize the IMessage and broadcast
-    return Result<void>::error("IMessage interface not yet implemented");
+    return Result<void>::failure("IMessage interface not yet implemented");
 }
 
 Result<void> NetworkServer::send_to_client(ClientId client_id, const IMessage& message) {
     // For now, this is a placeholder since IMessage interface needs implementation
     // In the actual implementation, we would serialize the IMessage and send
-    return Result<void>::error("IMessage interface not yet implemented");
+    return Result<void>::failure("IMessage interface not yet implemented");
 }
 
 std::vector<ClientId> NetworkServer::get_connected_clients() const {
@@ -206,10 +214,10 @@ void NetworkServer::set_message_callback(std::function<void(ClientId, const IMes
     message_callback_ = callback;
 }
 
-Result<void> NetworkServer::send_join_accept(uint32_t player_id, uint16_t world_width, uint16_t world_height) {
+Result<void> NetworkServer::sendJoinAccept(uint32_t player_id, uint16_t world_width, uint16_t world_height) {
     auto serialize_result = protocol_handler_->serialize_join_accept(player_id, world_width, world_height);
     if (serialize_result.is_error()) {
-        return Result<void>::error(serialize_result.error());
+        return Result<void>::failure(serialize_result.error());
     }
     
     return connection_manager_->send_message(player_id, serialize_result.value());
@@ -221,7 +229,7 @@ Result<void> NetworkServer::send_snapshot_delta(uint32_t player_id, const Snapsh
                                                const std::vector<EntityData>& updated_entities) {
     auto serialize_result = protocol_handler_->serialize_snapshot_delta(delta, added_entities, removed_ids, updated_entities);
     if (serialize_result.is_error()) {
-        return Result<void>::error(serialize_result.error());
+        return Result<void>::failure(serialize_result.error());
     }
     
     return connection_manager_->send_message(player_id, serialize_result.value());
@@ -233,7 +241,7 @@ Result<void> NetworkServer::broadcast_snapshot_delta(const SnapshotDelta& delta,
                                                     const std::vector<EntityData>& updated_entities) {
     auto serialize_result = protocol_handler_->serialize_snapshot_delta(delta, added_entities, removed_ids, updated_entities);
     if (serialize_result.is_error()) {
-        return Result<void>::error(serialize_result.error());
+        return Result<void>::failure(serialize_result.error());
     }
     
     auto active_connections = connection_manager_->get_active_connections();
@@ -245,22 +253,22 @@ Result<void> NetworkServer::broadcast_snapshot_delta(const SnapshotDelta& delta,
         }
     }
     
-    return Result<void>::ok();
+    return Result<void>::success();
 }
 
-void NetworkServer::set_join_request_handler(JoinRequestHandler handler) {
+void NetworkServer::setJoinRequestHandler(JoinRequestHandler handler) {
     join_request_handler_ = handler;
 }
 
-void NetworkServer::set_input_handler(InputHandler handler) {
+void NetworkServer::setInputHandler(InputHandler handler) {
     input_handler_ = handler;
 }
 
-void NetworkServer::set_disconnect_handler(DisconnectHandler handler) {
+void NetworkServer::setDisconnectHandler(DisconnectHandler handler) {
     disconnect_handler_ = handler;
 }
 
-NetworkServerStats NetworkServer::get_stats() const {
+NetworkServerStats NetworkServer::getStats() const {
     std::lock_guard<std::mutex> lock(stats_mutex_);
     NetworkServerStats result = stats_;
     
@@ -270,42 +278,81 @@ NetworkServerStats NetworkServer::get_stats() const {
     return result;
 }
 
-void NetworkServer::start_accept() {
+void NetworkServer::startAccept() {
+    std::cerr << "[DEBUG NS] startAccept called, running=" << running_ << " stopping=" << stopping_ << std::endl;
+
     if (!running_ || stopping_) {
+        std::cerr << "[DEBUG NS] startAccept skipped - server not running" << std::endl;
         return;
     }
-    
-    auto socket = std::make_shared<boost::asio::ip::tcp::socket>(io_context_);
-    
-    acceptor_.async_accept(
-        *socket,
-        [this, socket](const boost::system::error_code& error) {
-            handle_accept(std::move(*socket), error);
+
+    // Test if io_context is processing handlers
+    boost::asio::post(io_context_, []() {
+        std::cerr << "[DEBUG NS] io_context test handler executed!" << std::endl;
+    });
+
+    std::cerr << "[DEBUG NS] Starting accept loop thread, acceptor is_open=" << acceptor_.is_open() << std::endl;
+
+    // Start a dedicated thread for accepting connections (synchronous approach)
+    std::thread accept_thread([this]() {
+        std::cerr << "[DEBUG NS] Accept thread started" << std::endl;
+        while (running_ && !stopping_) {
+            try {
+                boost::asio::ip::tcp::socket socket(io_context_);
+                boost::system::error_code ec;
+
+                std::cerr << "[DEBUG NS] Waiting for connection..." << std::endl;
+                acceptor_.accept(socket, ec);
+
+                if (ec) {
+                    if (ec != boost::asio::error::operation_aborted) {
+                        std::cerr << "[DEBUG NS] Accept error: " << ec.message() << std::endl;
+                    }
+                    break;
+                }
+
+                std::cerr << "[DEBUG NS] Connection accepted!" << std::endl;
+                handleAccept(std::move(socket), ec);
+            } catch (const std::exception& e) {
+                std::cerr << "[DEBUG NS] Accept exception: " << e.what() << std::endl;
+                break;
+            }
         }
-    );
+        std::cerr << "[DEBUG NS] Accept thread ended" << std::endl;
+    });
+    accept_thread.detach();
+
+    std::cerr << "[DEBUG NS] Accept thread launched" << std::endl;
 }
 
-void NetworkServer::handle_accept(boost::asio::ip::tcp::socket socket, const boost::system::error_code& error) {
-    if (should_reject_connection(error)) {
+void NetworkServer::handleAccept(boost::asio::ip::tcp::socket socket, const boost::system::error_code& error) {
+    std::cerr << "[DEBUG NS] handleAccept called, error=" << error.message() << std::endl;
+
+    if (shouldRejectConnection(error)) {
+        std::cerr << "[DEBUG NS] Connection rejected due to error" << std::endl;
         return;
     }
-    
-    if (is_connection_limit_reached()) {
-        reject_connection_due_to_limit(socket);
+
+    if (isConnectionLimitReached()) {
+        std::cerr << "[DEBUG NS] Connection limit reached" << std::endl;
+        rejectConnectionDueToLimit(socket);
         return;
     }
-    
-    ClientId client_id = generate_client_id();
-    log_new_connection(socket, client_id);
-    
-    if (!create_and_start_connection(std::move(socket), client_id)) {
+
+    ClientId client_id = generateClientId();
+    std::cerr << "[DEBUG NS] Creating connection for client " << client_id << std::endl;
+    logNewConnection(socket, client_id);
+
+    if (!createAndStartConnection(std::move(socket), client_id)) {
+        std::cerr << "[DEBUG NS] Failed to create/start connection" << std::endl;
         return;
     }
-    
-    finalize_connection_setup(client_id);
+
+    std::cerr << "[DEBUG NS] Connection created successfully, finalizing" << std::endl;
+    finalizeConnectionSetup(client_id);
 }
 
-void NetworkServer::handle_new_connection(ClientId client_id) {
+void NetworkServer::handleNewConnection(ClientId client_id) {
     std::cout << "New client connected with ID " << client_id << std::endl;
     
     if (connection_callback_) {
@@ -313,7 +360,7 @@ void NetworkServer::handle_new_connection(ClientId client_id) {
     }
 }
 
-void NetworkServer::handle_connection_message(ClientId client_id, const std::vector<uint8_t>& message) {
+void NetworkServer::handleConnectionMessage(ClientId client_id, const std::vector<uint8_t>& message) {
     // Process message through protocol handler
     auto process_result = protocol_handler_->process_message(client_id, message);
     if (process_result.is_error()) {
@@ -331,7 +378,7 @@ void NetworkServer::handle_connection_message(ClientId client_id, const std::vec
     }
 }
 
-void NetworkServer::handle_connection_disconnect(ClientId client_id) {
+void NetworkServer::handleConnectionDisconnect(ClientId client_id) {
     std::cout << "Client " << client_id << " disconnected" << std::endl;
 
     // Clean up authentication session
@@ -346,7 +393,7 @@ void NetworkServer::handle_connection_disconnect(ClientId client_id) {
     }
 }
 
-void NetworkServer::handle_join_request(ClientId client_id, const JoinRequest& request) {
+void NetworkServer::handleJoinRequest(ClientId client_id, const JoinRequest& request) {
     std::string player_name(request.playerName);
 
     std::cout << "Join request from client " << client_id
@@ -385,13 +432,25 @@ void NetworkServer::handle_join_request(ClientId client_id, const JoinRequest& r
     std::cout << "Client " << client_id << " authenticated as '" << player_name
               << "' with session token" << std::endl;
 
+    // Send JoinAccept response to complete the handshake
+    auto send_result = sendJoinAccept(client_id, world_width_, world_height_);
+    if (send_result.is_error()) {
+        std::cerr << "Failed to send JoinAccept to client " << client_id
+                  << ": " << send_result.error() << std::endl;
+        disconnect_client(client_id, "Failed to send join response");
+        return;
+    }
+
+    std::cout << "Sent JoinAccept to client " << client_id
+              << " (world: " << world_width_ << "x" << world_height_ << ")" << std::endl;
+
     // Call legacy handler if set
     if (join_request_handler_) {
         join_request_handler_(client_id, player_name);
     }
 }
 
-void NetworkServer::handle_input(ClientId client_id, const Input& input) {
+void NetworkServer::handleInput(ClientId client_id, const Input& input) {
     // Validate client authentication
     if (!auth_manager_->validateClient(client_id)) {
         std::cerr << "Input from unauthenticated client " << client_id << std::endl;
@@ -400,7 +459,7 @@ void NetworkServer::handle_input(ClientId client_id, const Input& input) {
     }
 
     // Validate direction vector
-    auto dir_validation = request_validator_->validateDirection(input.directionX, input.directionY);
+    auto dir_validation = request_validator_->validateDirection(input.deltaX, input.deltaY);
     if (!dir_validation.is_valid) {
         std::cerr << "Invalid direction from client " << client_id
                   << ": " << dir_validation.error_message << std::endl;
@@ -414,11 +473,11 @@ void NetworkServer::handle_input(ClientId client_id, const Input& input) {
     }
 }
 
-ClientId NetworkServer::generate_client_id() {
+ClientId NetworkServer::generateClientId() {
     return next_client_id_.fetch_add(1);
 }
 
-bool NetworkServer::should_reject_connection(const boost::system::error_code& error) {
+bool NetworkServer::shouldRejectConnection(const boost::system::error_code& error) {
     if (error) {
         if (error != boost::asio::error::operation_aborted) {
             std::cerr << "Accept error: " << error.message() << std::endl;
@@ -428,18 +487,18 @@ bool NetworkServer::should_reject_connection(const boost::system::error_code& er
     return false;
 }
 
-bool NetworkServer::is_connection_limit_reached() {
+bool NetworkServer::isConnectionLimitReached() {
     return get_connection_count() >= config_.max_connections;
 }
 
-void NetworkServer::reject_connection_due_to_limit(boost::asio::ip::tcp::socket& socket) {
+void NetworkServer::rejectConnectionDueToLimit(boost::asio::ip::tcp::socket& socket) {
     std::cout << "Connection limit reached, rejecting new connection" << std::endl;
     boost::system::error_code ec;
     socket.close(ec);
-    start_accept(); // Continue accepting
+    startAccept(); // Continue accepting
 }
 
-void NetworkServer::log_new_connection(const boost::asio::ip::tcp::socket& socket, ClientId client_id) {
+void NetworkServer::logNewConnection(const boost::asio::ip::tcp::socket& socket, ClientId client_id) {
     try {
         std::cout << "New connection from " << socket.remote_endpoint().address().to_string() 
                   << ":" << socket.remote_endpoint().port() << " assigned client ID " << client_id << std::endl;
@@ -448,12 +507,12 @@ void NetworkServer::log_new_connection(const boost::asio::ip::tcp::socket& socke
     }
 }
 
-bool NetworkServer::create_and_start_connection(boost::asio::ip::tcp::socket socket, ClientId client_id) {
+bool NetworkServer::createAndStartConnection(boost::asio::ip::tcp::socket socket, ClientId client_id) {
     // Create connection through connection manager
     auto create_result = connection_manager_->create_connection(std::move(socket), client_id, config_.rate_limit_config);
     if (create_result.is_error()) {
         std::cerr << "Failed to create connection: " << create_result.error() << std::endl;
-        start_accept(); // Continue accepting
+        startAccept(); // Continue accepting
         return false;
     }
     
@@ -462,14 +521,14 @@ bool NetworkServer::create_and_start_connection(boost::asio::ip::tcp::socket soc
     if (start_result.is_error()) {
         std::cerr << "Failed to start connection: " << start_result.error() << std::endl;
         connection_manager_->disconnect_connection(client_id, "Failed to start");
-        start_accept(); // Continue accepting
+        startAccept(); // Continue accepting
         return false;
     }
     
     return true;
 }
 
-void NetworkServer::finalize_connection_setup(ClientId client_id) {
+void NetworkServer::finalizeConnectionSetup(ClientId client_id) {
     // Update statistics
     {
         std::lock_guard<std::mutex> lock(stats_mutex_);
@@ -477,13 +536,13 @@ void NetworkServer::finalize_connection_setup(ClientId client_id) {
     }
 
     // Notify handler
-    handle_new_connection(client_id);
+    handleNewConnection(client_id);
 
     // Continue accepting new connections
-    start_accept();
+    startAccept();
 }
 
-void NetworkServer::setup_health_checks() {
+void NetworkServer::setupHealthChecks() {
     // Register connection pool health check
     health_check_manager_->registerComponent("connections", [this]() {
         size_t active_conns = get_connection_count();
@@ -531,13 +590,13 @@ SystemHealth NetworkServer::getHealth() {
 
 Result<void> NetworkServer::initializeTls() {
     if (!tls_context_manager_) {
-        return Result<void>::error("TLS context manager not initialized");
+        return Result<void>::failure("TLS context manager not initialized");
     }
 
     // Initialize TLS context
     auto result = tls_context_manager_->initialize();
     if (!result.success) {
-        return Result<void>::error(result.error_message);
+        return Result<void>::failure(result.error_message);
     }
 
     // Validate configuration
@@ -547,7 +606,7 @@ Result<void> NetworkServer::initializeTls() {
         for (const auto& err : config_validation.errors) {
             error_msg += err + "; ";
         }
-        return Result<void>::error(error_msg);
+        return Result<void>::failure(error_msg);
     }
 
     // Log warnings
@@ -603,7 +662,7 @@ Result<void> NetworkServer::initializeTls() {
         return health;
     });
 
-    return Result<void>::ok();
+    return Result<void>::success();
 }
 
 void NetworkServer::handleTlsHandshake(
@@ -625,7 +684,7 @@ void NetworkServer::handleTlsHandshake(
         ssl_stream->lowest_layer().close(ec);
 
         // Continue accepting new connections
-        start_accept();
+        startAccept();
         return;
     }
 
@@ -648,11 +707,11 @@ void NetworkServer::handleTlsHandshake(
     // auto socket = std::move(ssl_stream->next_layer());
 
     // Continue with normal connection setup
-    // create_and_start_connection(std::move(socket), clientId);
-    // finalize_connection_setup(clientId);
+    // createAndStartConnection(std::move(socket), clientId);
+    // finalizeConnectionSetup(clientId);
 
     // Continue accepting new connections
-    start_accept();
+    startAccept();
 }
 
 } // namespace agar

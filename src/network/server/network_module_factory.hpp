@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "../../include/agar_server/interfaces.hpp"
-#include "../../include/agar_server/di_container.hpp"
-#include "../../include/agar_server/result.hpp"
+#include "agar_server/interfaces.hpp"
+#include "agar_server/di_container.hpp"
+#include "agar_server/result.hpp"
 #include "connection_manager.hpp"
 #include "protocol_handler.hpp"
 #include "network_server.hpp"

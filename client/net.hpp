@@ -177,7 +177,8 @@ private:
     // std::mutex m_sendQueueMutex;
     
     // Callbacks
-    ConnectionCallback m_connectionCallback;
+    ConnectionCallback m_connectionCallback;      // User's join completion callback (called from HandleJoinAccept)
+    ConnectionCallback m_asyncConnectCallback;    // Internal async connect callback (called from OnConnectComplete)
     MessageCallback m_messageCallback;
     ErrorCallback m_errorCallback;
     JoinAcceptCallback m_joinAcceptCallback;
@@ -190,8 +191,8 @@ private:
     
     // Configuration
     static constexpr size_t MAX_MESSAGE_SIZE = 65536;
-    static constexpr size_t MIN_MESSAGE_SIZE = 4;
-    static constexpr size_t MESSAGE_HEADER_SIZE = 4; // uint32_t for message length
+    static constexpr size_t MIN_MESSAGE_SIZE = 3;
+    static constexpr size_t MESSAGE_HEADER_SIZE = 3; // ProtocolHeader: 1 byte type + 2 bytes length
     static constexpr std::chrono::seconds DEFAULT_CONNECTION_TIMEOUT{5}; // 5 seconds as per requirements
     static constexpr std::chrono::seconds MESSAGE_TIMEOUT{3}; // 3 seconds for disconnection detection
     static constexpr std::chrono::seconds HEARTBEAT_INTERVAL{1}; // 1 second heartbeat check

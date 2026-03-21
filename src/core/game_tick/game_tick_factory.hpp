@@ -12,10 +12,10 @@
 #include "game_state_updater.hpp"
 #include "event_processor.hpp"
 #include "game_tick.hpp"
-#include "../../include/agar_server/result.hpp"
-#include "../../include/agar_server/di_container.hpp"
-#include "../core/world/world.hpp"
-#include "../spatial/aoi/aoi_manager.hpp"
+#include "agar_server/result.hpp"
+#include "agar_server/di_container.hpp"
+#include "core/world/world.hpp"
+#include "spatial/aoi/aoi_manager.hpp"
 #include <boost/asio.hpp>
 #include <memory>
 

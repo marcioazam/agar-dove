@@ -1,0 +1,192 @@
+# Kibana Helm Values for Agar-lite Production
+# Chart: elastic/kibana (https://github.com/elastic/helm-charts)
+# Version: 8.x
+
+# Replicas
+replicas: 2
+
+# Resource allocation
+resources:
+  requests:
+    cpu: "500m"
+    memory: "1Gi"
+  limits:
+    cpu: "1000m"
+    memory: "2Gi"
+
+# Elasticsearch connection
+elasticsearchHosts: "https://elasticsearch-master:9200"
+
+# Kibana configuration
+kibanaConfig:
+  kibana.yml: |
+    server.name: kibana
+    server.host: "0.0.0.0"
+    server.ssl.enabled: true
+    server.ssl.certificate: /usr/share/kibana/config/certs/kibana.crt
+    server.ssl.key: /usr/share/kibana/config/certs/kibana.key
+
+    elasticsearch.hosts: ["https://elasticsearch-master:9200"]
+    elasticsearch.ssl.certificateAuthorities: ["/usr/share/kibana/config/certs/ca.crt"]
+    elasticsearch.ssl.verificationMode: certificate
+    elasticsearch.username: "${ELASTICSEARCH_USERNAME}"
+    elasticsearch.password: "${ELASTICSEARCH_PASSWORD}"
+
+    xpack.security.enabled: true
+    xpack.security.encryptionKey: "${KIBANA_ENCRYPTION_KEY}"
+    xpack.encryptedSavedObjects.encryptionKey: "${KIBANA_SAVED_OBJECTS_KEY}"
+    xpack.reporting.encryptionKey: "${KIBANA_REPORTING_KEY}"
+
+    xpack.reporting.enabled: true
+    xpack.reporting.capture.browser.chromium.disableSandbox: true
+
+    monitoring.ui.enabled: true
+    monitoring.ui.container.elasticsearch.enabled: true
+
+    # Logging
+    logging:
+      appenders:
+        json-layout:
+          type: console
+          layout:
+            type: json
+      root:
+        appenders: [json-layout]
+        level: info
+
+    # Session timeout
+    xpack.security.session.idleTimeout: "1h"
+    xpack.security.session.lifespan: "8h"
+
+# Service configuration
+service:
+  type: ClusterIP
+  port: 5601
+
+# Ingress configuration
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    nginx.ingress.kubernetes.io/auth-type: basic
+    nginx.ingress.kubernetes.io/auth-secret: kibana-basic-auth
+    nginx.ingress.kubernetes.io/auth-realm: "Authentication Required"
+  hosts:
+    - host: logs.agar-lite.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: kibana-tls
+      hosts:
+        - logs.agar-lite.example.com
+
+# Network policy
+networkPolicy:
+  enabled: true
+
+# Pod disruption budget
+podDisruptionBudget:
+  minAvailable: 1
+
+# Anti-affinity
+antiAffinity: "soft"
+
+# Node selectors
+nodeSelector:
+  node-role: logging
+
+# Health checks
+healthCheckPath: "/api/status"
+readinessProbe:
+  httpGet:
+    path: /api/status
+    port: 5601
+    scheme: HTTPS
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+
+livenessProbe:
+  httpGet:
+    path: /api/status
+    port: 5601
+    scheme: HTTPS
+  initialDelaySeconds: 60
+  periodSeconds: 10
+  timeoutSeconds: 5
+
+# Secrets (to be populated from Vault/external secrets)
+extraEnvs:
+  - name: ELASTICSEARCH_USERNAME
+    valueFrom:
+      secretKeyRef:
+        name: elasticsearch-credentials
+        key: username
+  - name: ELASTICSEARCH_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: elasticsearch-credentials
+        key: password
+  - name: KIBANA_ENCRYPTION_KEY
+    valueFrom:
+      secretKeyRef:
+        name: kibana-encryption
+        key: encryptionKey
+  - name: KIBANA_SAVED_OBJECTS_KEY
+    valueFrom:
+      secretKeyRef:
+        name: kibana-encryption
+        key: savedObjectsKey
+  - name: KIBANA_REPORTING_KEY
+    valueFrom:
+      secretKeyRef:
+        name: kibana-encryption
+        key: reportingKey
+
+# Monitoring
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    namespace: monitoring
+    interval: 30s
+
+# Saved objects (dashboards, visualizations)
+savedObjects:
+  enabled: true
+  dashboards:
+    - name: agar-server-overview
+      json: |
+        {
+          "title": "Agar-lite Server Overview",
+          "description": "Main dashboard for monitoring Agar-lite game server",
+          "panelsJSON": "[]"
+        }
+    - name: agar-game-events
+      json: |
+        {
+          "title": "Agar-lite Game Events",
+          "description": "Dashboard for game events and player activity",
+          "panelsJSON": "[]"
+        }
+    - name: agar-security-monitoring
+      json: |
+        {
+          "title": "Agar-lite Security Monitoring",
+          "description": "Security events and anomaly detection",
+          "panelsJSON": "[]"
+        }
+
+# Index patterns
+indexPatterns:
+  - title: "agar-logs-*"
+    timeFieldName: "@timestamp"
+    default: true
+  - title: "agar-events-*"
+    timeFieldName: "@timestamp"
+  - title: "agar-security-*"
+    timeFieldName: "@timestamp"

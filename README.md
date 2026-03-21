@@ -272,33 +272,64 @@ ctest --verbose
 
 ### Code Structure
 
-```
-client/
-├── main.cpp              # Application entry point and GameClient
-├── render.hpp/cpp        # SDL2-based rendering system
-├── net.hpp/cpp           # ASIO-based networking
-├── input.hpp/cpp         # Input processing and management
-├── game-state.hpp/cpp    # Game state and entity management
-├── performance.hpp/cpp   # Performance monitoring and optimization
-└── error-handling.hpp/cpp # Comprehensive error handling system
+```text
+shared/                        # Shared between client & server
+├── types.hpp                  # CANONICAL: Vec2, EntityType, BoundingBox, ClientId
+├── protocol.hpp               # Wire protocol structs + serialization
+└── math.hpp                   # Client math (lerp, Camera, WorldTransform)
 
-shared/
-├── protocol.hpp          # Network protocol definitions
-└── math.hpp              # Mathematical utilities and vector operations
+client/                        # SDL2 desktop client
+├── main.cpp                   # Thin launcher: arg parsing, version, run
+├── game_client.hpp/cpp        # GameClient class: init, game loop, shutdown
+├── render.hpp/cpp             # SDL2 renderer + camera system
+├── net.hpp/cpp                # ASIO networking + protocol deserialization
+├── input.hpp/cpp              # SDL input processing
+├── game-state.hpp/cpp         # Entity cache + interpolation
+├── performance.hpp/cpp        # FPS monitoring, frame limiter, memory tracker
+└── error-handling.hpp/cpp     # Structured error handling with correlation IDs
 
-tests/
-├── test_*.cpp            # Unit tests for all components
-├── *_properties.cpp      # Property-based tests (100+ iterations)
-└── test_integration_complete.cpp # Integration tests
+server/                        # Server executable
+└── main.cpp                   # Entry point, game loop, signal handling
+
+src/                           # Server library (modular components)
+├── core/entities/             # Entity, Player, Pellet classes
+├── core/world/                # WorldManager, WorldState, WorldComponentFactory
+├── core/game_tick/            # TickScheduler, EventProcessor, GameStateUpdater
+├── network/server/            # NetworkServer (Boost.Asio TCP)
+├── network/connection/        # ConnectionManager
+├── network/protocol/          # Protocol handler + validation
+├── network/tls/               # TLS config + context manager
+├── spatial/                   # Uniform grid + quadtree + AOI
+└── config/                    # ServerConfig parsing + validation
+
+include/agar_server/           # Server public headers / interfaces
+├── interfaces.hpp             # IWorldManager, INetworkServer, IEntity, IMessage
+├── result.hpp                 # Result<T,E> error handling pattern
+├── di_container.hpp           # Dependency injection container
+└── ...                        # Auth, health check, TLS, request validation
+
+tests/                         # ~100 test files
+├── test_*.cpp                 # Unit tests
+├── property_test_*.cpp        # Property-based tests (100+ iterations)
+└── validate_*.py              # Architectural compliance scripts
 ```
+
+### Documentation
+
+- [Architecture Overview](docs/ARCHITECTURE.md) — system design, data flow, known limitations
+- [Wire Protocol](docs/PROTOCOL.md) — binary message format, byte layouts, flow diagrams
+- [Coding Style](docs/CODING_STYLE.md) — naming conventions, file organization, error handling
+- [Deployment Guide](docs/DEPLOYMENT_GUIDE.md) — Docker, Kubernetes, Terraform
+- [ADRs](docs/adr/) — Architecture Decision Records
 
 ### Contributing
 
-1. Follow C++20 best practices
-2. Maintain 60 FPS performance target
-3. Add comprehensive error handling
-4. Include unit and property-based tests
+1. Follow C++20 best practices and the [Coding Style Guide](docs/CODING_STYLE.md)
+2. Maintain 60 FPS client performance target
+3. Use `Result<T,E>` for error handling (no exceptions for expected errors)
+4. Include unit and property-based tests for new features
 5. Update documentation for API changes
+6. All shared types must be defined in `shared/types.hpp` (single source of truth)
 
 ## License
 

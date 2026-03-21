@@ -23,24 +23,24 @@ struct Entity {
     std::chrono::high_resolution_clock::time_point prevUpdateTime;
     
     Entity() : id(0), x(0.0f), y(0.0f), radius(0.0f), mass(0.0f), 
-               type(protocol::EntityType::Pellet) {
+               type(protocol::EntityType::PELLET) {
         updateTime = std::chrono::high_resolution_clock::now();
         prevUpdateTime = updateTime;
         positionInterpolation = math::InterpolationData(
             math::Vec2(x, y), math::Vec2(x, y), 0.0f, 0.0f);
     }
     
-    Entity(const protocol::EntityData& data) 
-        : id(data.id), x(data.x), y(data.y), radius(data.radius), 
-          mass(data.mass), type(data.type) {
+    Entity(const protocol::EntityData& data)
+        : id(data.id), x(data.x), y(data.y), radius(data.radius),
+          mass(100.0f), type(data.type) {  // Default mass since server doesn't send it
         updateTime = std::chrono::high_resolution_clock::now();
         prevUpdateTime = updateTime;
-        
+
         // Initialize interpolation data
         auto now = std::chrono::high_resolution_clock::now();
         float currentTime = std::chrono::duration<float>(now.time_since_epoch()).count();
         positionInterpolation = math::InterpolationData(
-            math::Vec2(data.x, data.y), math::Vec2(data.x, data.y), 
+            math::Vec2(data.x, data.y), math::Vec2(data.x, data.y),
             currentTime, currentTime);
     }
     
@@ -49,11 +49,11 @@ struct Entity {
         // Store previous position and time for interpolation
         prevUpdateTime = updateTime;
         updateTime = std::chrono::high_resolution_clock::now();
-        
+
         // Calculate time values for interpolation
         float prevTime = std::chrono::duration<float>(prevUpdateTime.time_since_epoch()).count();
         float currentTime = std::chrono::duration<float>(updateTime.time_since_epoch()).count();
-        
+
         // Update interpolation data with previous and new positions
         positionInterpolation = math::InterpolationData(
             math::Vec2(x, y),           // Previous position
@@ -61,12 +61,13 @@ struct Entity {
             prevTime,                   // Previous time
             currentTime                 // Current time
         );
-        
-        // Update entity properties (radius and mass change immediately, not interpolated)
+
+        // Update entity properties (radius changes immediately, not interpolated)
+        // Mass is calculated from radius on client side since server doesn't send it
         x = data.x;
         y = data.y;
         radius = data.radius;
-        mass = data.mass;
+        mass = radius * radius * 3.14159f;  // Approximate mass from area (since server doesn't send mass)
         type = data.type;
     }
     

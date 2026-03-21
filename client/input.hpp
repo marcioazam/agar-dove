@@ -5,8 +5,7 @@
 
 namespace agar {
 
-// Forward declaration - will be defined in implementation
-struct SDL_Event;
+// Note: SDL_Event is provided by SDL2 when available, or by mock in input.cpp
 
 struct InputState {
     float directionX = 0.0f;

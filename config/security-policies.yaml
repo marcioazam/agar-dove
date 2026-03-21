@@ -1,0 +1,275 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: security-policies
+  namespace: agar-server
+data:
+  security-config.yml: |
+    # Security Configuration for Agar Server
+    security:
+      # Container security policies
+      container:
+        # Run as non-root user
+        run_as_non_root: true
+        run_as_user: 1000
+        run_as_group: 1000
+        fs_group: 1000
+        
+        # Security context
+        security_context:
+          allow_privilege_escalation: false
+          read_only_root_filesystem: true
+          drop_capabilities:
+            - ALL
+          add_capabilities: []
+        
+        # Resource limits for security
+        resources:
+          limits:
+            cpu: "1000m"
+            memory: "1Gi"
+            ephemeral-storage: "2Gi"
+          requests:
+            cpu: "100m"
+            memory: "256Mi"
+            ephemeral-storage: "1Gi"
+        
+        # Image security
+        image_policy:
+          pull_policy: "Always"
+          allowed_registries:
+            - "gcr.io/agar-server"
+            - "docker.io/library"
+          image_scanning:
+            enabled: true
+            fail_on_critical: true
+            fail_on_high: false
+            max_high_vulnerabilities: 5
+      
+      # Network security policies
+      network:
+        # Default deny all traffic
+        default_deny: true
+        
+        # Allowed ingress
+        ingress_rules:
+          - from_namespaces: ["ingress-nginx"]
+            ports: [8080]
+            protocols: ["TCP"]
+          - from_namespaces: ["monitoring"]
+            ports: [9090]
+            protocols: ["TCP"]
+          - from_pods:
+              app: "agar-server"
+            ports: [8080, 9090]
+            protocols: ["TCP"]
+        
+        # Allowed egress
+        egress_rules:
+          - to_pods:
+              app: "postgres"
+            ports: [5432]
+            protocols: ["TCP"]
+          - to_pods:
+              app: "redis"
+            ports: [6379]
+            protocols: ["TCP"]
+          - to_pods:
+              app: "vault"
+            ports: [8200]
+            protocols: ["TCP"]
+          - to_external: true
+            ports: [53, 443]
+            protocols: ["TCP", "UDP"]
+        
+        # Service mesh configuration
+        service_mesh:
+          enabled: true
+          mtls_mode: "STRICT"
+          authorization_policies:
+            - name: "agar-server-access"
+              allow_from:
+                - "istio-system/istio-ingressgateway-service-account"
+                - "monitoring/*"
+                - "agar-server/*"
+      
+      # Authentication and authorization
+      auth:
+        # JWT authentication
+        jwt:
+          enabled: true
+          issuer: "https://agar-server.local/auth"
+          audience: "agar-server-api"
+          jwks_uri: "https://agar-server.local/auth/.well-known/jwks.json"
+          
+        # RBAC policies
+        rbac:
+          enabled: true
+          policies:
+            - name: "admin"
+              permissions:
+                - "read:*"
+                - "write:*"
+                - "delete:*"
+            - name: "user"
+              permissions:
+                - "read:game"
+                - "write:game"
+            - name: "monitoring"
+              permissions:
+                - "read:metrics"
+                - "read:health"
+        
+        # API rate limiting
+        rate_limiting:
+          enabled: true
+          global_rate: "1000/minute"
+          per_user_rate: "100/minute"
+          burst_size: 50
+      
+      # Data protection
+      data_protection:
+        # Encryption at rest
+        encryption_at_rest:
+          enabled: true
+          algorithm: "AES-256-GCM"
+          key_rotation_interval: "90d"
+          
+        # Encryption in transit
+        encryption_in_transit:
+          enabled: true
+          min_tls_version: "1.2"
+          cipher_suites:
+            - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+            - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+            - "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305"
+          
+        # Data classification
+        data_classification:
+          pii_fields:
+            - "email"
+            - "username"
+            - "ip_address"
+          sensitive_fields:
+            - "password"
+            - "api_key"
+            - "token"
+          
+        # Data retention
+        data_retention:
+          user_data: "2y"
+          logs: "1y"
+          metrics: "90d"
+          audit_logs: "7y"
+      
+      # Vulnerability management
+      vulnerability_management:
+        # Scanning configuration
+        scanning:
+          enabled: true
+          schedule: "0 2 * * *"  # Daily at 2 AM
+          tools:
+            - "trivy"
+            - "grype"
+            - "hadolint"
+          
+        # Vulnerability response
+        response:
+          critical_sla: "24h"
+          high_sla: "7d"
+          medium_sla: "30d"
+          low_sla: "90d"
+          
+        # Patch management
+        patch_management:
+          auto_patch_critical: true
+          auto_patch_high: false
+          patch_window: "02:00-04:00"
+          patch_day: "sunday"
+      
+      # Incident response
+      incident_response:
+        # Security incident detection
+        detection:
+          enabled: true
+          rules:
+            - name: "brute_force_attack"
+              condition: "failed_logins > 10 in 5m"
+              severity: "high"
+            - name: "privilege_escalation"
+              condition: "sudo_usage by non_admin"
+              severity: "critical"
+            - name: "data_exfiltration"
+              condition: "large_data_transfer outside business_hours"
+              severity: "high"
+        
+        # Automated response
+        automated_response:
+          enabled: true
+          actions:
+            - trigger: "brute_force_attack"
+              action: "block_ip"
+              duration: "1h"
+            - trigger: "privilege_escalation"
+              action: "alert_security_team"
+            - trigger: "data_exfiltration"
+              action: "quarantine_user"
+        
+        # Notification channels
+        notifications:
+          email: "security@agar-server.com"
+          slack: "#security-alerts"
+          pagerduty: "security-team"
+      
+      # Compliance
+      compliance:
+        # Regulatory compliance
+        frameworks:
+          - "SOC2"
+          - "ISO27001"
+          - "GDPR"
+          - "CCPA"
+        
+        # Audit logging
+        audit_logging:
+          enabled: true
+          events:
+            - "authentication"
+            - "authorization"
+            - "data_access"
+            - "configuration_changes"
+            - "privilege_escalation"
+          retention: "7y"
+          immutable: true
+          
+        # Privacy controls
+        privacy:
+          data_minimization: true
+          consent_management: true
+          right_to_be_forgotten: true
+          data_portability: true
+      
+      # Security monitoring
+      monitoring:
+        # SIEM integration
+        siem:
+          enabled: true
+          endpoint: "https://siem.agar-server.com/api/events"
+          format: "json"
+          
+        # Security metrics
+        metrics:
+          - name: "failed_authentication_rate"
+            threshold: "10/minute"
+          - name: "privilege_escalation_attempts"
+            threshold: "1/hour"
+          - name: "data_access_anomalies"
+            threshold: "5/hour"
+          
+        # Threat intelligence
+        threat_intelligence:
+          enabled: true
+          feeds:
+            - "https://feeds.threatintel.com/malware"
+            - "https://feeds.threatintel.com/phishing"
+          update_interval: "1h"

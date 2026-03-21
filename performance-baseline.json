@@ -1,0 +1,80 @@
+{
+  "vector_distance_calculation": {
+    "real_time": 0.003,
+    "cpu_time": 0.003,
+    "time_unit": "us",
+    "iterations": 10000
+  },
+  "collision_detection": {
+    "real_time": 12.66,
+    "cpu_time": 12.66,
+    "time_unit": "us",
+    "iterations": 5000
+  },
+  "spatial_query": {
+    "real_time": 1.651,
+    "cpu_time": 1.651,
+    "time_unit": "us",
+    "iterations": 1000
+  },
+  "message_processing": {
+    "real_time": 0.002,
+    "cpu_time": 0.002,
+    "time_unit": "us",
+    "iterations": 10000
+  },
+  "entity_updates_throughput": {
+    "real_time": 764525993.884,
+    "cpu_time": 764525993.884,
+    "time_unit": "ops/sec",
+    "iterations": 1000000
+  },
+  "message_processing_throughput": {
+    "real_time": 470145745.181,
+    "cpu_time": 470145745.181,
+    "time_unit": "msgs/sec",
+    "iterations": 100000
+  },
+  "spatial_indexing_throughput": {
+    "real_time": 73330018.816,
+    "cpu_time": 73330018.816,
+    "time_unit": "ops/sec",
+    "iterations": 5000000
+  },
+  "concurrent_operations_throughput": {
+    "real_time": 172577444.128,
+    "cpu_time": 172577444.128,
+    "time_unit": "ops/sec",
+    "iterations": 400000
+  },
+  "dynamic_allocation": {
+    "real_time": 14087681.731,
+    "cpu_time": 14087681.731,
+    "time_unit": "allocs/sec",
+    "iterations": 1000000
+  },
+  "vector_operations": {
+    "real_time": 131711698.897,
+    "cpu_time": 131711698.897,
+    "time_unit": "ops/sec",
+    "iterations": 10000000
+  },
+  "object_pooling": {
+    "real_time": 78801585.488,
+    "cpu_time": 78801585.488,
+    "time_unit": "ops/sec",
+    "iterations": 1000000
+  },
+  "sequential_memory_access": {
+    "real_time": 280470921.897,
+    "cpu_time": 280470921.897,
+    "time_unit": "ops/sec",
+    "iterations": 100000000
+  },
+  "random_memory_access": {
+    "real_time": 257169764.448,
+    "cpu_time": 257169764.448,
+    "time_unit": "ops/sec",
+    "iterations": 100000000
+  }
+}

@@ -1,0 +1,327 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vault-config
+  namespace: agar-server
+data:
+  vault-config.yml: |
+    # HashiCorp Vault Configuration for Agar Server
+    vault:
+      # Vault server configuration
+      server:
+        address: "${VAULT_ADDR}"
+        namespace: "${VAULT_NAMESPACE}"
+        tls:
+          verify: true
+          ca_cert_path: "/etc/vault/tls/ca.crt"
+          client_cert_path: "/etc/vault/tls/client.crt"
+          client_key_path: "/etc/vault/tls/client.key"
+      
+      # Authentication configuration
+      auth:
+        method: "kubernetes"  # kubernetes, approle, token, aws, gcp
+        path: "kubernetes"
+        role: "agar-server"
+        
+        # AppRole configuration (if using approle)
+        approle:
+          role_id: "${VAULT_ROLE_ID}"
+          secret_id: "${VAULT_SECRET_ID}"
+        
+        # Token configuration (if using token)
+        token:
+          value: "${VAULT_TOKEN}"
+          renewable: true
+          renewal_interval: "1h"
+        
+        # Kubernetes configuration (if using kubernetes)
+        kubernetes:
+          service_account_token_path: "/var/run/secrets/kubernetes.io/serviceaccount/token"
+          role: "agar-server"
+      
+      # Secret engines configuration
+      secret_engines:
+        # Key-Value secrets (v2)
+        kv:
+          path: "secret"
+          version: 2
+          mount_path: "agar-server"
+          
+        # Database secrets
+        database:
+          path: "database"
+          connections:
+            - name: "postgres-primary"
+              plugin_name: "postgresql-database-plugin"
+              connection_url: "postgresql://{{username}}:{{password}}@postgres:5432/agar_server?sslmode=require"
+              allowed_roles: ["agar-server-read", "agar-server-write"]
+              username: "${DB_ADMIN_USERNAME}"
+              password: "${DB_ADMIN_PASSWORD}"
+              
+            - name: "redis-cache"
+              plugin_name: "redis-database-plugin"
+              connection_url: "redis://redis:6379"
+              allowed_roles: ["agar-server-cache"]
+              username: "${REDIS_USERNAME}"
+              password: "${REDIS_PASSWORD}"
+          
+          roles:
+            - name: "agar-server-read"
+              db_name: "postgres-primary"
+              creation_statements: |
+                CREATE ROLE "{{name}}" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';
+                GRANT SELECT ON ALL TABLES IN SCHEMA public TO "{{name}}";
+              default_ttl: "1h"
+              max_ttl: "24h"
+              
+            - name: "agar-server-write"
+              db_name: "postgres-primary"
+              creation_statements: |
+                CREATE ROLE "{{name}}" WITH LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';
+                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "{{name}}";
+              default_ttl: "1h"
+              max_ttl: "24h"
+        
+        # PKI (TLS certificates)
+        pki:
+          path: "pki"
+          root_ca:
+            common_name: "Agar Server Root CA"
+            ttl: "8760h"  # 1 year
+            key_type: "rsa"
+            key_bits: 4096
+            
+          intermediate_ca:
+            common_name: "Agar Server Intermediate CA"
+            ttl: "4380h"  # 6 months
+            
+          roles:
+            - name: "agar-server-tls"
+              allowed_domains: ["agar-server.local", "*.agar-server.local"]
+              allow_subdomains: true
+              allow_localhost: true
+              allow_ip_sans: true
+              key_type: "rsa"
+              key_bits: 2048
+              ttl: "720h"  # 30 days
+              max_ttl: "8760h"  # 1 year
+        
+        # Transit (encryption as a service)
+        transit:
+          path: "transit"
+          keys:
+            - name: "agar-server-encryption"
+              type: "aes256-gcm96"
+              derived: false
+              exportable: false
+              allow_plaintext_backup: false
+              
+            - name: "agar-server-signing"
+              type: "ecdsa-p256"
+              derived: false
+              exportable: false
+      
+      # Policies configuration
+      policies:
+        - name: "agar-server-policy"
+          rules: |
+            # KV secrets access
+            path "secret/data/agar-server/*" {
+              capabilities = ["create", "read", "update", "delete", "list"]
+            }
+            
+            path "secret/metadata/agar-server/*" {
+              capabilities = ["list", "read", "delete"]
+            }
+            
+            # Database credentials
+            path "database/creds/agar-server-read" {
+              capabilities = ["read"]
+            }
+            
+            path "database/creds/agar-server-write" {
+              capabilities = ["read"]
+            }
+            
+            # PKI certificates
+            path "pki/issue/agar-server-tls" {
+              capabilities = ["create", "update"]
+            }
+            
+            # Transit encryption
+            path "transit/encrypt/agar-server-encryption" {
+              capabilities = ["update"]
+            }
+            
+            path "transit/decrypt/agar-server-encryption" {
+              capabilities = ["update"]
+            }
+            
+            # Token renewal
+            path "auth/token/renew-self" {
+              capabilities = ["update"]
+            }
+      
+      # Secret rotation configuration
+      rotation:
+        enabled: true
+        
+        # Database credential rotation
+        database_credentials:
+          - path: "database/creds/agar-server-read"
+            rotation_interval: "6h"
+            notification_webhook: "${ROTATION_WEBHOOK_URL}"
+            
+          - path: "database/creds/agar-server-write"
+            rotation_interval: "6h"
+            notification_webhook: "${ROTATION_WEBHOOK_URL}"
+        
+        # TLS certificate rotation
+        tls_certificates:
+          - domain: "agar-server.local"
+            rotation_interval: "720h"  # 30 days
+            renewal_threshold: "168h"  # 7 days before expiry
+            notification_webhook: "${ROTATION_WEBHOOK_URL}"
+        
+        # API key rotation
+        api_keys:
+          - service: "monitoring"
+            rotation_interval: "2160h"  # 90 days
+            notification_webhook: "${ROTATION_WEBHOOK_URL}"
+      
+      # Audit configuration
+      audit:
+        enabled: true
+        
+        # File audit backend
+        file:
+          enabled: true
+          file_path: "/vault/logs/audit.log"
+          log_raw: false
+          hmac_accessor: true
+          mode: "0600"
+          format: "json"
+          
+        # Syslog audit backend
+        syslog:
+          enabled: true
+          facility: "AUTH"
+          tag: "vault"
+          log_raw: false
+          hmac_accessor: true
+          format: "json"
+        
+        # Socket audit backend for real-time monitoring
+        socket:
+          enabled: true
+          address: "127.0.0.1:9090"
+          socket_type: "tcp"
+          log_raw: false
+          hmac_accessor: true
+          format: "json"
+      
+      # High availability configuration
+      ha:
+        enabled: true
+        
+        # Consul backend for HA
+        consul:
+          address: "consul:8500"
+          path: "vault/"
+          scheme: "https"
+          tls_ca_file: "/etc/consul/tls/ca.crt"
+          tls_cert_file: "/etc/consul/tls/client.crt"
+          tls_key_file: "/etc/consul/tls/client.key"
+          
+        # Raft integrated storage (alternative to Consul)
+        raft:
+          path: "/vault/data"
+          node_id: "${HOSTNAME}"
+          
+          # Cluster configuration
+          retry_join:
+            - leader_api_addr: "https://vault-0.vault-internal:8200"
+            - leader_api_addr: "https://vault-1.vault-internal:8200"
+            - leader_api_addr: "https://vault-2.vault-internal:8200"
+      
+      # Performance and tuning
+      performance:
+        # Connection limits
+        max_connections: 1000
+        connection_timeout: "30s"
+        
+        # Cache settings
+        cache:
+          enabled: true
+          size: "100MB"
+          
+        # Rate limiting
+        rate_limit:
+          enabled: true
+          rate: "1000"
+          burst: "2000"
+      
+      # Monitoring and health checks
+      monitoring:
+        enabled: true
+        
+        # Prometheus metrics
+        prometheus:
+          enabled: true
+          path: "/v1/sys/metrics"
+          format: "prometheus"
+          
+        # Health check endpoints
+        health_checks:
+          - path: "/v1/sys/health"
+            interval: "30s"
+            timeout: "5s"
+            
+        # Telemetry
+        telemetry:
+          statsd_address: "statsd:8125"
+          disable_hostname: false
+          enable_hostname_label: true
+          
+      # Security hardening
+      security:
+        # Seal configuration
+        seal:
+          type: "awskms"  # awskms, azurekeyvault, gcpckms, shamir
+          key_id: "${KMS_KEY_ID}"
+          region: "${AWS_REGION}"
+          
+        # UI configuration
+        ui:
+          enabled: false  # Disable in production
+          
+        # API configuration
+        api:
+          # Disable unused API endpoints
+          disable_mlock: false
+          disable_cache: false
+          disable_clustering: false
+          
+        # Plugin configuration
+        plugins:
+          # Only allow approved plugins
+          plugin_directory: "/vault/plugins"
+          
+      # Compliance and governance
+      compliance:
+        # FIPS 140-2 compliance
+        fips:
+          enabled: true
+          
+        # Entropy augmentation
+        entropy:
+          enabled: true
+          
+        # Namespace isolation
+        namespaces:
+          - name: "production"
+            path: "prod/"
+          - name: "staging"
+            path: "staging/"
+          - name: "development"
+            path: "dev/"

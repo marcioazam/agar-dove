@@ -1,0 +1,203 @@
+# Logstash Helm Values for Agar-lite Production
+# Chart: elastic/logstash (https://github.com/elastic/helm-charts)
+# Version: 8.x
+
+# Replicas
+replicas: 2
+
+# Resource allocation
+resources:
+  requests:
+    cpu: "500m"
+    memory: "1Gi"
+  limits:
+    cpu: "1000m"
+    memory: "2Gi"
+
+# JVM heap settings
+logstashJavaOpts: "-Xmx1g -Xms1g"
+
+# Persistence for dead letter queue
+persistence:
+  enabled: true
+  size: 10Gi
+  storageClass: "fast-ssd"
+
+# Logstash configuration
+logstashConfig:
+  logstash.yml: |
+    http.host: "0.0.0.0"
+    path.config: /usr/share/logstash/pipeline
+    pipeline.workers: 4
+    pipeline.batch.size: 125
+    pipeline.batch.delay: 50
+    config.reload.automatic: true
+    config.reload.interval: 3s
+    queue.type: persisted
+    queue.max_bytes: 1gb
+    dead_letter_queue.enable: true
+    xpack.monitoring.enabled: true
+    xpack.monitoring.elasticsearch.hosts: ["https://elasticsearch-master:9200"]
+    xpack.monitoring.elasticsearch.ssl.verification_mode: certificate
+
+# Pipeline configuration
+logstashPipeline:
+  agar-server.conf: |
+    input {
+      # Beats input for Filebeat
+      beats {
+        port => 5044
+        ssl => true
+        ssl_certificate_authorities => ["/usr/share/logstash/certs/ca.crt"]
+        ssl_certificate => "/usr/share/logstash/certs/logstash.crt"
+        ssl_key => "/usr/share/logstash/certs/logstash.key"
+      }
+
+      # TCP input for direct server logs
+      tcp {
+        port => 5000
+        codec => json_lines
+        tags => ["agar-server-direct"]
+      }
+    }
+
+    filter {
+      # Parse JSON logs from agar-server
+      if [type] == "agar-server" or "agar-server" in [tags] {
+        json {
+          source => "message"
+          target => "agar"
+        }
+
+        # Extract correlation ID
+        if [agar][correlation_id] {
+          mutate {
+            add_field => { "correlation_id" => "%{[agar][correlation_id]}" }
+          }
+        }
+
+        # Parse game events
+        if [agar][event_type] {
+          mutate {
+            add_field => { "event_type" => "%{[agar][event_type]}" }
+          }
+        }
+
+        # Geo IP enrichment for player connections
+        if [agar][client_ip] {
+          geoip {
+            source => "[agar][client_ip]"
+            target => "geoip"
+          }
+        }
+      }
+
+      # Add timestamp processing
+      date {
+        match => ["timestamp", "ISO8601", "yyyy-MM-dd'T'HH:mm:ss.SSSZ"]
+        target => "@timestamp"
+      }
+
+      # Drop health check noise
+      if [agar][endpoint] == "/health/live" or [agar][endpoint] == "/health/ready" {
+        drop { }
+      }
+
+      # Add environment metadata
+      mutate {
+        add_field => {
+          "environment" => "${ENVIRONMENT:production}"
+          "service" => "agar-lite-server"
+        }
+      }
+    }
+
+    output {
+      # Primary Elasticsearch output
+      elasticsearch {
+        hosts => ["https://elasticsearch-master:9200"]
+        ssl => true
+        ssl_certificate_verification => true
+        cacert => "/usr/share/logstash/certs/ca.crt"
+        user => "${ELASTICSEARCH_USERNAME}"
+        password => "${ELASTICSEARCH_PASSWORD}"
+        index => "agar-logs-%{+YYYY.MM.dd}"
+        ilm_enabled => true
+        ilm_rollover_alias => "agar-logs"
+        ilm_pattern => "000001"
+        ilm_policy => "agar-logs-policy"
+      }
+
+      # Separate index for game events
+      if [event_type] {
+        elasticsearch {
+          hosts => ["https://elasticsearch-master:9200"]
+          ssl => true
+          cacert => "/usr/share/logstash/certs/ca.crt"
+          user => "${ELASTICSEARCH_USERNAME}"
+          password => "${ELASTICSEARCH_PASSWORD}"
+          index => "agar-events-%{+YYYY.MM.dd}"
+        }
+      }
+
+      # Security events to dedicated index
+      if [agar][security_event] {
+        elasticsearch {
+          hosts => ["https://elasticsearch-master:9200"]
+          ssl => true
+          cacert => "/usr/share/logstash/certs/ca.crt"
+          user => "${ELASTICSEARCH_USERNAME}"
+          password => "${ELASTICSEARCH_PASSWORD}"
+          index => "agar-security-%{+YYYY.MM.dd}"
+        }
+      }
+    }
+
+# Service configuration
+service:
+  type: ClusterIP
+  ports:
+    - name: beats
+      port: 5044
+      targetPort: 5044
+    - name: tcp
+      port: 5000
+      targetPort: 5000
+
+# Network policy
+networkPolicy:
+  enabled: true
+
+# Pod disruption budget
+podDisruptionBudget:
+  minAvailable: 1
+
+# Anti-affinity
+antiAffinity: "soft"
+
+# Node selectors
+nodeSelector:
+  node-role: logging
+
+# Health checks
+livenessProbe:
+  httpGet:
+    path: /
+    port: 9600
+  initialDelaySeconds: 60
+  periodSeconds: 10
+
+readinessProbe:
+  httpGet:
+    path: /
+    port: 9600
+  initialDelaySeconds: 60
+  periodSeconds: 10
+
+# Monitoring
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    namespace: monitoring
+    interval: 30s

@@ -1,16 +1,29 @@
 /**
  * @file interfaces.hpp
- * @brief Core interfaces for dependency inversion and testability
- * 
- * Defines the main interfaces that components will implement,
- * enabling dependency injection and loose coupling between major components.
- * All interfaces use the Result pattern for error handling.
+ * @brief Core interfaces for dependency inversion and testability.
+ *
+ * Defines the abstract contracts that server components implement:
+ *   - IWorldManager  — world state, entity lifecycle, spatial queries
+ *   - INetworkServer — connections, message routing, event callbacks
+ *   - IConfigurationManager — config loading, validation, hot-reload
+ *   - IEntity         — game entity properties and per-tick update
+ *   - IMessage        — network message serialization / validation
+ *   - ILogger         — structured logging with severity levels
+ *
+ * All interfaces use the Result<T,E> pattern for error handling (no exceptions).
+ * Types (Vec2, BoundingBox, EntityType, ClientId) come from shared/types.hpp
+ * via data_types.hpp.
+ *
+ * @see result.hpp      — Result<T,E> implementation
+ * @see data_types.hpp  — fundamental types re-exported from shared/types.hpp
+ * @see di_container.hpp — DI container that wires these interfaces
  */
 
 #pragma once
 
 #include "result.hpp"
 #include "data_types.hpp"
+#include "config/server_config.hpp"
 #include <memory>
 #include <vector>
 #include <string>

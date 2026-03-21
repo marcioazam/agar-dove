@@ -1,0 +1,38 @@
+apiVersion: v2
+name: agar-server
+description: A Helm chart for Agar-lite Game Server - Production Ready Deployment
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+home: https://github.com/agar-lite/server
+sources:
+  - https://github.com/agar-lite/server
+maintainers:
+  - name: Agar-lite Team
+    email: team@agar-lite.com
+keywords:
+  - game
+  - server
+  - multiplayer
+  - agar
+  - c++
+annotations:
+  category: Gaming
+  licenses: MIT
+dependencies:
+  - name: postgresql
+    version: "12.x.x"
+    repository: https://charts.bitnami.com/bitnami
+    condition: postgresql.enabled
+  - name: redis
+    version: "17.x.x"
+    repository: https://charts.bitnami.com/bitnami
+    condition: redis.enabled
+  - name: prometheus
+    version: "15.x.x"
+    repository: https://prometheus-community.github.io/helm-charts
+    condition: monitoring.prometheus.enabled
+  - name: grafana
+    version: "6.x.x"
+    repository: https://grafana.github.io/helm-charts
+    condition: monitoring.grafana.enabled

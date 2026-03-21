@@ -1,0 +1,285 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: agar-server
+  namespace: agar-lite
+  labels:
+    app: agar-server
+    component: game-server
+    version: v1.0.0
+spec:
+  serviceName: agar-server-headless
+  replicas: 3
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: agar-server
+  template:
+    metadata:
+      labels:
+        app: agar-server
+        component: game-server
+        version: v1.0.0
+      annotations:
+        # Prometheus scraping configuration
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: "/metrics"
+        # Security annotations
+        container.apparmor.security.beta.kubernetes.io/agar-server: runtime/default
+        seccomp.security.alpha.kubernetes.io/pod: runtime/default
+    spec:
+      # Security context for the pod
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532  # nonroot user in distroless
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      
+      # Service account for RBAC
+      serviceAccountName: agar-server
+      
+      # Pod disruption budget considerations
+      terminationGracePeriodSeconds: 30
+      
+      # Anti-affinity to spread pods across nodes
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - agar-server
+              topologyKey: kubernetes.io/hostname
+      
+      # Init container for setup tasks
+      initContainers:
+      - name: setup
+        image: busybox:1.35
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65532
+          runAsGroup: 65532
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        command:
+        - sh
+        - -c
+        - |
+          echo "Initializing agar-server pod..."
+          mkdir -p /var/lib/agar-lite/data
+          mkdir -p /var/log/agar-lite
+          echo "Setup complete"
+        volumeMounts:
+        - name: game-data
+          mountPath: /var/lib/agar-lite
+        - name: logs
+          mountPath: /var/log/agar-lite
+      
+      containers:
+      - name: agar-server
+        image: agar-lite/server:latest
+        imagePullPolicy: Always
+        
+        # Security context for container
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 65532
+          runAsGroup: 65532
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        
+        # Ports
+        ports:
+        - name: game-port
+          containerPort: 8080
+          protocol: TCP
+        - name: metrics
+          containerPort: 8081
+          protocol: TCP
+        
+        # Environment variables
+        env:
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: POD_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.podIP
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: AGAR_CONFIG_PATH
+          value: "/etc/agar-lite/server-config.json"
+        - name: AGAR_LOG_LEVEL
+          value: "INFO"
+        - name: AGAR_DATA_PATH
+          value: "/var/lib/agar-lite"
+        - name: VAULT_ADDR
+          value: "https://vault.vault-system.svc.cluster.local:8200"
+        - name: VAULT_ROLE
+          value: "agar-server"
+        
+        # Resource limits and requests
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+            ephemeral-storage: "1Gi"
+          limits:
+            memory: "2Gi"
+            cpu: "2000m"
+            ephemeral-storage: "2Gi"
+        
+        # Health checks
+        livenessProbe:
+          httpGet:
+            path: /health/live
+            port: 8081
+            scheme: HTTP
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+          successThreshold: 1
+        
+        readinessProbe:
+          httpGet:
+            path: /health/ready
+            port: 8081
+            scheme: HTTP
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+          successThreshold: 1
+        
+        startupProbe:
+          httpGet:
+            path: /health/startup
+            port: 8081
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 30
+          successThreshold: 1
+        
+        # Volume mounts
+        volumeMounts:
+        - name: config
+          mountPath: /etc/agar-lite
+          readOnly: true
+        - name: game-data
+          mountPath: /var/lib/agar-lite
+        - name: logs
+          mountPath: /var/log/agar-lite
+        - name: tmp
+          mountPath: /tmp
+        - name: vault-secrets
+          mountPath: /var/secrets
+          readOnly: true
+      
+      # Volumes
+      volumes:
+      - name: config
+        configMap:
+          name: agar-server-config
+          defaultMode: 0644
+      - name: logs
+        emptyDir:
+          sizeLimit: 1Gi
+      - name: tmp
+        emptyDir:
+          sizeLimit: 100Mi
+      - name: vault-secrets
+        csi:
+          driver: secrets-store.csi.k8s.io
+          readOnly: true
+          volumeAttributes:
+            secretProviderClass: agar-server-secrets
+  
+  # Persistent volume claim templates
+  volumeClaimTemplates:
+  - metadata:
+      name: game-data
+      labels:
+        app: agar-server
+    spec:
+      accessModes: 
+      - ReadWriteOnce
+      storageClassName: fast-ssd
+      resources:
+        requests:
+          storage: 10Gi
+---
+# Headless service for StatefulSet
+apiVersion: v1
+kind: Service
+metadata:
+  name: agar-server-headless
+  namespace: agar-lite
+  labels:
+    app: agar-server
+    component: headless-service
+spec:
+  clusterIP: None
+  selector:
+    app: agar-server
+  ports:
+  - name: game-port
+    port: 8080
+    targetPort: 8080
+    protocol: TCP
+  - name: metrics
+    port: 8081
+    targetPort: 8081
+    protocol: TCP
+---
+# Load balancer service
+apiVersion: v1
+kind: Service
+metadata:
+  name: agar-server-service
+  namespace: agar-lite
+  labels:
+    app: agar-server
+    component: load-balancer
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: nlb
+    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+spec:
+  type: LoadBalancer
+  selector:
+    app: agar-server
+  ports:
+  - name: game-port
+    port: 8080
+    targetPort: 8080
+    protocol: TCP
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 300

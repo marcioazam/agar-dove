@@ -6,7 +6,7 @@
  */
 
 #include "network_module_factory.hpp"
-#include "../../include/agar_server/di_container.hpp"
+#include "agar_server/di_container.hpp"
 #include <boost/asio.hpp>
 #include <iostream>
 

@@ -1,15 +1,18 @@
 /**
  * @file protocol.hpp
- * @brief Binary protocol message structures and serialization for agar-lite server
- * 
- * This file contains all network protocol definitions, message structures,
- * and serialization/deserialization functions for client-server communication.
- * All messages use binary format with proper endianness handling.
+ * @brief Server-side binary protocol: message structures, serialization, validation.
+ *
+ * This file contains server-side protocol definitions used by the network layer.
+ * Fundamental types (Vec2, EntityType, BoundingBox) come from shared/types.hpp
+ * via the include chain. Entity classes come from core/entities/entity.hpp.
+ *
+ * The SHARED wire format (used by both client and server) is in shared/protocol.hpp.
+ * This file extends it with server-specific validation and serialization utilities.
  */
 
 #pragma once
 
-#include "agar_server/vec2.hpp"
+#include "shared/types.hpp"
 #include "core/entities/entity.hpp"
 #include <cstdint>
 #include <vector>
@@ -17,6 +20,7 @@
 #include <algorithm>
 #include <limits>
 #include <type_traits>
+#include <iostream> // For debug logging
 
 namespace agar {
 
@@ -29,12 +33,13 @@ constexpr uint16_t MAX_ENTITIES_PER_MESSAGE = 1000;
 /**
  * @brief Message type enumeration for protocol identification
  */
-enum class MessageType : uint8_t {
+enum class ProtocolMessageType : uint8_t {
     JOIN_REQUEST = 1,
     JOIN_ACCEPT = 2,
     INPUT = 3,
     SNAPSHOT_DELTA = 4
 };
+
 
 // Cross-platform packed struct support
 #ifdef _MSC_VER
@@ -46,17 +51,15 @@ enum class MessageType : uint8_t {
  *
  * All messages start with this header to identify type and size.
  */
-struct MessageHeader {
-    MessageType type;
+struct ProtocolHeader {
+    ProtocolMessageType type;
     uint16_t length; // Total message length including header
-#ifndef _MSC_VER
 #ifndef _MSC_VER
 } __attribute__((packed));
 #else
 };
-#else
-};
 #endif
+
 
 /**
  * @brief Client join request message
@@ -65,7 +68,7 @@ struct MessageHeader {
  * Contains player name for identification.
  */
 struct JoinRequest {
-    MessageHeader header;
+    ProtocolHeader header;
     char playerName[32]; // Null-terminated player name
 #ifndef _MSC_VER
 } __attribute__((packed));
@@ -80,7 +83,7 @@ struct JoinRequest {
  * Provides client with their assigned player ID and world dimensions.
  */
 struct JoinAccept {
-    MessageHeader header;
+    ProtocolHeader header;
     uint32_t playerId;     // Assigned unique player ID
     uint16_t worldWidth;   // World width in units
     uint16_t worldHeight;  // World height in units
@@ -97,7 +100,7 @@ struct JoinAccept {
  * Contains sequence number for ordering and normalized direction vector.
  */
 struct Input {
-    MessageHeader header;
+    ProtocolHeader header;
     uint32_t sequence;  // Input sequence number for ordering
     float deltaX;       // Normalized X direction (-1.0 to 1.0)
     float deltaY;       // Normalized Y direction (-1.0 to 1.0)
@@ -132,7 +135,7 @@ struct EntityData {
  * Variable-length message with entity arrays following the header.
  */
 struct SnapshotDelta {
-    MessageHeader header;
+    ProtocolHeader header;
     uint32_t serverTick;        // Server tick number for synchronization
     EntityData playerState;     // Current player's complete state
     uint16_t addedCount;        // Number of entities added to AOI
@@ -445,26 +448,26 @@ inline bool validateEntityCount(uint16_t count) {
  * @param expectedType Expected message type (optional)
  * @return true if header is valid
  */
-inline bool validateMessageHeader(const MessageHeader& header, 
-                                 MessageType expectedType = static_cast<MessageType>(0)) {
+inline bool validateMessageHeader(const ProtocolHeader& header,
+                                 ProtocolMessageType expectedType = static_cast<ProtocolMessageType>(0)) {
     // Check message type is valid
-    if (static_cast<uint8_t>(header.type) < 1 || 
+    if (static_cast<uint8_t>(header.type) < 1 ||
         static_cast<uint8_t>(header.type) > 4) {
         return false;
     }
-    
+
     // Check expected type if specified
-    if (expectedType != static_cast<MessageType>(0) && 
+    if (expectedType != static_cast<ProtocolMessageType>(0) &&
         header.type != expectedType) {
         return false;
     }
-    
+
     // Check message length is reasonable
-    if (header.length < sizeof(MessageHeader) || 
+    if (header.length < sizeof(ProtocolHeader) ||
         header.length > MAX_MESSAGE_SIZE) {
         return false;
     }
-    
+
     return true;
 }
 
@@ -475,7 +478,7 @@ inline bool validateMessageHeader(const MessageHeader& header,
  */
 inline bool validateInput(const Input& input) {
     // Validate header
-    if (!validateMessageHeader(input.header, MessageType::INPUT)) {
+    if (!validateMessageHeader(input.header, ProtocolMessageType::INPUT)) {
         return false;
     }
     
@@ -517,7 +520,7 @@ inline bool validateInput(const Input& input) {
  */
 inline bool validateJoinRequest(const JoinRequest& request) {
     // Validate header
-    if (!validateMessageHeader(request.header, MessageType::JOIN_REQUEST)) {
+    if (!validateMessageHeader(request.header, ProtocolMessageType::JOIN_REQUEST)) {
         return false;
     }
     
@@ -583,7 +586,7 @@ inline bool validateEntityData(const EntityData& entity,
  */
 inline bool validateJoinAccept(const JoinAccept& accept) {
     // Validate header
-    if (!validateMessageHeader(accept.header, MessageType::JOIN_ACCEPT)) {
+    if (!validateMessageHeader(accept.header, ProtocolMessageType::JOIN_ACCEPT)) {
         return false;
     }
     
@@ -612,7 +615,7 @@ inline bool validateJoinAccept(const JoinAccept& accept) {
  */
 inline bool validateSnapshotDelta(const SnapshotDelta& delta) {
     // Validate header
-    if (!validateMessageHeader(delta.header, MessageType::SNAPSHOT_DELTA)) {
+    if (!validateMessageHeader(delta.header, ProtocolMessageType::SNAPSHOT_DELTA)) {
         return false;
     }
     
@@ -653,7 +656,7 @@ inline bool validateSnapshotDelta(const SnapshotDelta& delta) {
  */
 inline bool sanitizeInput(Input& input) {
     // Validate basic structure first
-    if (!validateMessageHeader(input.header, MessageType::INPUT) ||
+    if (!validateMessageHeader(input.header, ProtocolMessageType::INPUT) ||
         input.header.length != sizeof(Input)) {
         return false;
     }
@@ -739,16 +742,16 @@ inline bool validateMessageSize(size_t messageSize, size_t bufferSize) {
  * @param bufferSize Size of output buffer
  * @return Number of bytes written, or 0 on error
  */
-inline size_t serializeHeader(const MessageHeader& header, uint8_t* buffer, size_t bufferSize) {
-    if (bufferSize < sizeof(MessageHeader)) {
+inline size_t serializeHeader(const ProtocolHeader& header, uint8_t* buffer, size_t bufferSize) {
+    if (bufferSize < sizeof(ProtocolHeader)) {
         return 0;
     }
-    
+
     buffer[0] = static_cast<uint8_t>(header.type);
     uint16_t networkLength = hostToNetwork16(header.length);
     std::memcpy(buffer + 1, &networkLength, sizeof(uint16_t));
-    
-    return sizeof(MessageHeader);
+
+    return sizeof(ProtocolHeader);
 }
 
 /**
@@ -847,7 +850,15 @@ inline size_t serializeInput(const Input& input, uint8_t* buffer, size_t bufferS
  * @return Number of bytes written, or 0 on error
  */
 inline size_t serializeEntityData(const EntityData& entity, uint8_t* buffer, size_t bufferSize) {
-    if (bufferSize < sizeof(EntityData) || !validateEntityData(entity)) {
+    if (bufferSize < sizeof(EntityData)) {
+        std::cerr << "[DEBUG ENTITY] Buffer too small: " << bufferSize << " < " << sizeof(EntityData) << std::endl;
+        return 0;
+    }
+    if (!validateEntityData(entity)) {
+        std::cerr << "[DEBUG ENTITY] Validation failed: id=" << entity.id
+                  << " type=" << (int)entity.type
+                  << " pos=(" << entity.x << "," << entity.y << ")"
+                  << " radius=" << entity.radius << std::endl;
         return 0;
     }
     
@@ -892,26 +903,36 @@ inline size_t serializeSnapshotDelta(const SnapshotDelta& delta,
     if (delta.addedCount != addedEntities.size() ||
         delta.removedCount != removedIds.size() ||
         delta.updatedCount != updatedEntities.size()) {
+        std::cerr << "[DEBUG SNAP] Count mismatch: added=" << delta.addedCount << "/" << addedEntities.size()
+                  << " removed=" << delta.removedCount << "/" << removedIds.size()
+                  << " updated=" << delta.updatedCount << "/" << updatedEntities.size() << std::endl;
         return 0;
     }
-    
+
     // Calculate total message size
-    size_t totalSize = sizeof(SnapshotDelta) + 
+    size_t totalSize = sizeof(SnapshotDelta) +
                       (delta.addedCount * sizeof(EntityData)) +
                       (delta.removedCount * sizeof(uint32_t)) +
                       (delta.updatedCount * sizeof(EntityData));
-    
+
     if (bufferSize < totalSize || totalSize > MAX_MESSAGE_SIZE) {
+        std::cerr << "[DEBUG SNAP] Buffer size issue: need=" << totalSize << " have=" << bufferSize << std::endl;
         return 0;
     }
-    
+
     size_t offset = 0;
-    
+
     // Serialize header
     offset += serializeHeader(delta.header, buffer + offset, bufferSize - offset);
     if (offset == 0) {
+        std::cerr << "[DEBUG SNAP] serializeHeader failed" << std::endl;
         return 0;
     }
+
+    // Debug: print header bytes
+    std::cerr << "[DEBUG SNAP] Header bytes: [" << std::hex
+              << (int)buffer[0] << ", " << (int)buffer[1] << ", " << (int)buffer[2]
+              << "] len=" << std::dec << delta.header.length << std::endl;
     
     // Serialize fixed fields
     uint32_t networkTick = hostToNetwork32(delta.serverTick);
@@ -974,21 +995,21 @@ inline size_t serializeSnapshotDelta(const SnapshotDelta& delta,
  * @param header Output header
  * @return Number of bytes read, or 0 on error
  */
-inline size_t deserializeHeader(const uint8_t* buffer, size_t bufferSize, MessageHeader& header) {
-    if (bufferSize < sizeof(MessageHeader)) {
+inline size_t deserializeHeader(const uint8_t* buffer, size_t bufferSize, ProtocolHeader& header) {
+    if (bufferSize < sizeof(ProtocolHeader)) {
         return 0;
     }
-    
-    header.type = static_cast<MessageType>(buffer[0]);
+
+    header.type = static_cast<ProtocolMessageType>(buffer[0]);
     uint16_t networkLength;
     std::memcpy(&networkLength, buffer + 1, sizeof(uint16_t));
     header.length = networkToHost16(networkLength);
-    
+
     if (!validateMessageHeader(header)) {
         return 0;
     }
-    
-    return sizeof(MessageHeader);
+
+    return sizeof(ProtocolHeader);
 }
 
 /**
@@ -1005,7 +1026,7 @@ inline size_t deserializeJoinRequest(const uint8_t* buffer, size_t bufferSize, J
     
     // Deserialize header
     size_t offset = deserializeHeader(buffer, bufferSize, request.header);
-    if (offset == 0 || request.header.type != MessageType::JOIN_REQUEST) {
+    if (offset == 0 || request.header.type != ProtocolMessageType::JOIN_REQUEST) {
         return 0;
     }
     
@@ -1033,7 +1054,7 @@ inline size_t deserializeJoinAccept(const uint8_t* buffer, size_t bufferSize, Jo
     
     // Deserialize header
     size_t offset = deserializeHeader(buffer, bufferSize, accept.header);
-    if (offset == 0 || accept.header.type != MessageType::JOIN_ACCEPT) {
+    if (offset == 0 || accept.header.type != ProtocolMessageType::JOIN_ACCEPT) {
         return 0;
     }
     
@@ -1068,7 +1089,7 @@ inline size_t deserializeInput(const uint8_t* buffer, size_t bufferSize, Input& 
     
     // Deserialize header
     size_t offset = deserializeHeader(buffer, bufferSize, input.header);
-    if (offset == 0 || input.header.type != MessageType::INPUT) {
+    if (offset == 0 || input.header.type != ProtocolMessageType::INPUT) {
         return 0;
     }
     
@@ -1144,7 +1165,7 @@ inline size_t deserializeEntityData(const uint8_t* buffer, size_t bufferSize, En
  */
 inline JoinRequest createJoinRequest(const std::string& playerName) {
     JoinRequest request = {};
-    request.header.type = MessageType::JOIN_REQUEST;
+    request.header.type = ProtocolMessageType::JOIN_REQUEST;
     request.header.length = sizeof(JoinRequest);
     
     // Copy player name with null termination
@@ -1164,7 +1185,7 @@ inline JoinRequest createJoinRequest(const std::string& playerName) {
  */
 inline JoinAccept createJoinAccept(uint32_t playerId, uint16_t worldWidth, uint16_t worldHeight) {
     JoinAccept accept = {};
-    accept.header.type = MessageType::JOIN_ACCEPT;
+    accept.header.type = ProtocolMessageType::JOIN_ACCEPT;
     accept.header.length = sizeof(JoinAccept);
     accept.playerId = playerId;
     accept.worldWidth = worldWidth;
@@ -1181,7 +1202,7 @@ inline JoinAccept createJoinAccept(uint32_t playerId, uint16_t worldWidth, uint1
  */
 inline Input createInput(uint32_t sequence, const Vec2& direction) {
     Input input = {};
-    input.header.type = MessageType::INPUT;
+    input.header.type = ProtocolMessageType::INPUT;
     input.header.length = sizeof(Input);
     input.sequence = sequence;
     
@@ -1222,7 +1243,7 @@ inline EntityData createEntityData(const Entity& entity) {
 inline SnapshotDelta createSnapshotDelta(uint32_t serverTick, const EntityData& playerState,
                                         uint16_t addedCount, uint16_t removedCount, uint16_t updatedCount) {
     SnapshotDelta delta = {};
-    delta.header.type = MessageType::SNAPSHOT_DELTA;
+    delta.header.type = ProtocolMessageType::SNAPSHOT_DELTA;
     
     // Calculate total message size
     size_t totalSize = sizeof(SnapshotDelta) + 

@@ -1,0 +1,124 @@
+{{- if or (eq .Values.deployment.strategy "BlueGreen") (eq .Values.deployment.strategy "Canary") }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ include "agar-server.fullname" . }}
+  labels:
+    {{- include "agar-server.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.deployment.replicaCount }}
+  {{- end }}
+  strategy:
+    {{- if eq .Values.deployment.strategy "BlueGreen" }}
+    blueGreen:
+      activeService: {{ include "agar-server.fullname" . }}
+      previewService: {{ include "agar-server.fullname" . }}-preview
+      autoPromotionEnabled: {{ .Values.deployment.blueGreen.autoPromotionEnabled }}
+      scaleDownDelaySeconds: {{ .Values.deployment.blueGreen.scaleDownDelaySeconds }}
+      {{- if .Values.deployment.blueGreen.prePromotionAnalysis }}
+      prePromotionAnalysis:
+        {{- toYaml .Values.deployment.blueGreen.prePromotionAnalysis | nindent 8 }}
+      {{- end }}
+      {{- if .Values.deployment.blueGreen.postPromotionAnalysis }}
+      postPromotionAnalysis:
+        {{- toYaml .Values.deployment.blueGreen.postPromotionAnalysis | nindent 8 }}
+      {{- end }}
+    {{- else if eq .Values.deployment.strategy "Canary" }}
+    canary:
+      maxWeight: {{ .Values.deployment.canary.maxWeight }}
+      canaryService: {{ include "agar-server.fullname" . }}-canary
+      stableService: {{ include "agar-server.fullname" . }}
+      steps:
+        {{- toYaml .Values.deployment.canary.steps | nindent 8 }}
+      {{- if .Values.deployment.canary.analysis }}
+      analysis:
+        {{- toYaml .Values.deployment.canary.analysis | nindent 8 }}
+      {{- end }}
+    {{- end }}
+  selector:
+    matchLabels:
+      {{- include "agar-server.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.pod.annotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "agar-server.selectorLabels" . | nindent 8 }}
+        {{- with .Values.pod.labels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "agar-server.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.pod.securityContext | nindent 8 }}
+      containers:
+        - name: {{ .Chart.Name }}
+          securityContext:
+            {{- toYaml .Values.pod.containerSecurityContext | nindent 12 }}
+          image: "{{ .Values.image.registry }}/{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: game-port
+              containerPort: {{ .Values.config.server.port }}
+              protocol: TCP
+            - name: metrics
+              containerPort: {{ .Values.config.server.metricsPort }}
+              protocol: TCP
+          env:
+            {{- toYaml .Values.env | nindent 12 }}
+            {{- if .Values.secrets.vault.enabled }}
+            - name: VAULT_ADDR
+              value: {{ .Values.secrets.vault.address }}
+            - name: VAULT_ROLE
+              value: {{ .Values.secrets.vault.role }}
+            {{- end }}
+          livenessProbe:
+            {{- toYaml .Values.healthChecks.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.healthChecks.readinessProbe | nindent 12 }}
+          startupProbe:
+            {{- toYaml .Values.healthChecks.startupProbe | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/agar-lite
+              readOnly: true
+            {{- if .Values.persistence.enabled }}
+            - name: data
+              mountPath: /var/lib/agar-lite
+            {{- end }}
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "agar-server.fullname" . }}-config
+        {{- if .Values.persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "agar-server.fullname" . }}-data
+        {{- end }}
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

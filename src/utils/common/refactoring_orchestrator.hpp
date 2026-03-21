@@ -6,9 +6,9 @@
 #pragma once
 
 #include "code_analyzer.hpp"
-#include "../../include/agar_server/result.hpp"
-#include "../../include/agar_server/errors.hpp"
-#include "../../include/agar_server/interfaces.hpp"
+#include "agar_server/result.hpp"
+#include "agar_server/errors.hpp"
+#include "agar_server/interfaces.hpp"
 #include <filesystem>
 #include <memory>
 

@@ -4,7 +4,7 @@
  */
 
 #include "connection_manager.hpp"
-#include "protocol/protocol.hpp"
+#include "network/protocol/protocol.hpp"
 #include <iostream>
 #include <algorithm>
 
@@ -53,27 +53,35 @@ public:
         if (!is_connected() || message.empty() || message.size() > MAX_MESSAGE_SIZE) {
             return;
         }
-        
-        std::lock_guard<std::mutex> lock(queue_mutex_);
-        
-        // Check queue size limit
-        if (outgoing_queue_.size() >= MAX_QUEUE_SIZE) {
-            // Drop oldest message to make room
-            outgoing_queue_.pop();
-        }
-        
-        outgoing_queue_.emplace(message);
-        
-        // Update statistics
+
+        bool should_start_write = false;
         {
-            std::lock_guard<std::mutex> stats_lock(stats_mutex_);
-            stats_.messages_sent++;
-            stats_.bytes_sent += message.size();
-            stats_.queued_messages = static_cast<uint32_t>(outgoing_queue_.size());
-        }
-        
-        // Start writing if not already writing
-        if (!writing_.exchange(true)) {
+            std::lock_guard<std::mutex> lock(queue_mutex_);
+
+            // Check queue size limit
+            if (outgoing_queue_.size() >= MAX_QUEUE_SIZE) {
+                // Drop oldest message to make room
+                outgoing_queue_.pop();
+            }
+
+            outgoing_queue_.emplace(message);
+
+            // Update statistics
+            {
+                std::lock_guard<std::mutex> stats_lock(stats_mutex_);
+                stats_.messages_sent++;
+                stats_.bytes_sent += message.size();
+                stats_.queued_messages = static_cast<uint32_t>(outgoing_queue_.size());
+            }
+
+            // Check if we need to start writing (release lock first to avoid deadlock)
+            if (!writing_.exchange(true)) {
+                should_start_write = true;
+            }
+        } // lock released here
+
+        // Start writing outside the lock
+        if (should_start_write) {
             start_write();
         }
     }
@@ -142,11 +150,14 @@ private:
     }
     
     void handle_read(const boost::system::error_code& error, size_t bytes_transferred) {
+        std::cout << "[DEBUG CM] handle_read: bytes=" << bytes_transferred << std::endl;
+
         if (error) {
+            std::cout << "[DEBUG CM] handle_read error: " << error.message() << std::endl;
             handle_error(error);
             return;
         }
-        
+
         if (bytes_transferred == 0) {
             disconnect("Connection closed by peer");
             return;
@@ -178,16 +189,23 @@ private:
     }
     
     void process_incoming_data() {
-        while (incoming_buffer_.size() >= sizeof(MessageHeader)) {
-            // Parse message header
-            MessageHeader header;
-            std::memcpy(&header, incoming_buffer_.data(), sizeof(MessageHeader));
-            
+        std::cout << "[DEBUG CM] process_incoming_data: buffer size=" << incoming_buffer_.size() << std::endl;
+
+        while (incoming_buffer_.size() >= sizeof(ProtocolHeader)) {
+            // Parse message header (ProtocolHeader - 3 bytes: type + length)
+            ProtocolHeader header;
+            std::memcpy(&header, incoming_buffer_.data(), sizeof(ProtocolHeader));
+
             // Convert from network byte order
+            uint16_t rawLength = header.length;
             header.length = networkToHost16(header.length);
-            
+
+            std::cout << "[DEBUG CM] Header: type=" << static_cast<int>(header.type)
+                      << " rawLen=0x" << std::hex << rawLength
+                      << " len=" << std::dec << header.length << std::endl;
+
             // Validate header
-            if (!validate_message_header(header)) {
+            if (!validateMessageHeader(header)) {
                 disconnect("Invalid message header");
                 return;
             }
@@ -294,19 +312,7 @@ private:
         }
     }
     
-    bool validate_message_header(const MessageHeader& header) {
-        // Check message size bounds
-        if (header.length < sizeof(MessageHeader) || header.length > MAX_MESSAGE_SIZE) {
-            return false;
-        }
-        
-        // Check message type validity
-        if (header.type < MessageType::JOIN_REQUEST || header.type > MessageType::SNAPSHOT_DELTA) {
-            return false;
-        }
-        
-        return true;
-    }
+    // Using validateMessageHeader from protocol.hpp instead of local function
     
     boost::asio::ip::tcp::socket socket_;
     ClientId client_id_;
@@ -365,7 +371,7 @@ Result<void> ConnectionManager::create_connection(boost::asio::ip::tcp::socket s
     
     // Check if client ID already exists
     if (connections_.find(client_id) != connections_.end()) {
-        return Result<void>::error("Client ID already exists");
+        return Result<void>::failure("Client ID already exists");
     }
     
     // Create new connection
@@ -384,7 +390,7 @@ Result<void> ConnectionManager::create_connection(boost::asio::ip::tcp::socket s
     connections_[client_id] = connection;
     
     std::cout << "Created connection for client " << client_id << std::endl;
-    return Result<void>::ok();
+    return Result<void>::success();
 }
 
 Result<void> ConnectionManager::start_connection(ClientId client_id) {
@@ -392,12 +398,12 @@ Result<void> ConnectionManager::start_connection(ClientId client_id) {
     
     auto it = connections_.find(client_id);
     if (it == connections_.end()) {
-        return Result<void>::error("Connection not found");
+        return Result<void>::failure("Connection not found");
     }
     
     it->second->start();
     std::cout << "Started connection for client " << client_id << std::endl;
-    return Result<void>::ok();
+    return Result<void>::success();
 }
 
 Result<void> ConnectionManager::send_message(ClientId client_id, const std::vector<uint8_t>& message) {
@@ -405,15 +411,15 @@ Result<void> ConnectionManager::send_message(ClientId client_id, const std::vect
     
     auto it = connections_.find(client_id);
     if (it == connections_.end()) {
-        return Result<void>::error("Connection not found");
+        return Result<void>::failure("Connection not found");
     }
     
     if (!it->second->is_connected()) {
-        return Result<void>::error("Connection not active");
+        return Result<void>::failure("Connection not active");
     }
     
     it->second->send_message(message);
-    return Result<void>::ok();
+    return Result<void>::success();
 }
 
 Result<void> ConnectionManager::disconnect_connection(ClientId client_id, const std::string& reason) {
@@ -421,11 +427,11 @@ Result<void> ConnectionManager::disconnect_connection(ClientId client_id, const 
     
     auto it = connections_.find(client_id);
     if (it == connections_.end()) {
-        return Result<void>::error("Connection not found");
+        return Result<void>::failure("Connection not found");
     }
     
     it->second->disconnect(reason);
-    return Result<void>::ok();
+    return Result<void>::success();
 }
 
 bool ConnectionManager::is_connection_active(ClientId client_id) const {
@@ -444,10 +450,10 @@ Result<ConnectionState> ConnectionManager::get_connection_state(ClientId client_
     
     auto it = connections_.find(client_id);
     if (it == connections_.end()) {
-        return Result<ConnectionState>::error("Connection not found");
+        return Result<ConnectionState>::failure("Connection not found");
     }
     
-    return Result<ConnectionState>::ok(it->second->get_state());
+    return Result<ConnectionState>::success(it->second->get_state());
 }
 
 std::vector<ClientId> ConnectionManager::get_active_connections() const {
@@ -476,10 +482,10 @@ Result<ConnectionManager::ConnectionStats> ConnectionManager::get_connection_sta
     
     auto it = connections_.find(client_id);
     if (it == connections_.end()) {
-        return Result<ConnectionStats>::error("Connection not found");
+        return Result<ConnectionStats>::failure("Connection not found");
     }
     
-    return Result<ConnectionStats>::ok(it->second->get_stats());
+    return Result<ConnectionStats>::success(it->second->get_stats());
 }
 
 void ConnectionManager::handle_connection_message(ClientId client_id, const std::vector<uint8_t>& message) {
@@ -507,10 +513,10 @@ Result<std::string> ConnectionManager::get_remote_address(ClientId client_id) co
 
     auto it = connections_.find(client_id);
     if (it == connections_.end()) {
-        return Result<std::string>::error("Connection not found");
+        return Result<std::string>::failure("Connection not found");
     }
 
-    return Result<std::string>::ok(it->second->get_remote_address());
+    return Result<std::string>::success(it->second->get_remote_address());
 }
 
 } // namespace agar

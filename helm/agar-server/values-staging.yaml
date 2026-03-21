@@ -1,0 +1,100 @@
+# Staging environment values for agar-server
+# Override default values for staging deployment
+
+global:
+  environment: staging
+
+# Use staging image tag
+image:
+  tag: "staging"
+  pullPolicy: Always
+
+# Moderate resources for staging
+deployment:
+  replicaCount: 2
+  strategy: BlueGreen
+
+resources:
+  limits:
+    cpu: 1500m
+    memory: 1.5Gi
+  requests:
+    cpu: 400m
+    memory: 384Mi
+
+# Enable autoscaling with lower limits
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+# Staging-specific configuration
+config:
+  server:
+    maxPlayers: 500
+    maxConnections: 750
+  performance:
+    arenaSizeMB: 32
+    maxConcurrentConnections: 750
+
+# Staging ingress
+ingress:
+  enabled: true
+  hosts:
+    - host: agar-staging.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+          service:
+            name: agar-server
+            port: 8080
+  tls:
+    - secretName: agar-server-staging-tls
+      hosts:
+        - agar-staging.example.com
+
+# Enable monitoring for staging
+monitoring:
+  enabled: true
+  prometheus:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+  grafana:
+    enabled: true
+    dashboards:
+      enabled: true
+
+# Enable database for staging
+postgresql:
+  enabled: true
+  auth:
+    postgresPassword: "staging-password"
+    database: "agar_staging"
+  primary:
+    persistence:
+      size: 10Gi
+
+redis:
+  enabled: true
+  auth:
+    password: "staging-redis-password"
+  master:
+    persistence:
+      size: 2Gi
+
+# Enable basic secrets management
+secrets:
+  vault:
+    enabled: true
+    address: "https://vault-staging.example.com:8200"
+    role: "agar-server-staging"
+
+# Blue-Green deployment configuration
+deployment:
+  blueGreen:
+    enabled: true
+    autoPromotionEnabled: false
+    scaleDownDelaySeconds: 60

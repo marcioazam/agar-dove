@@ -1,0 +1,162 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: data-retention-policy
+  namespace: agar-server
+data:
+  retention-config.yml: |
+    # Data Retention Configuration for Agar Server
+    retention_policies:
+      # Metrics retention (Prometheus)
+      metrics:
+        default_retention: "90d"
+        high_resolution_retention: "7d"  # 15s resolution
+        medium_resolution_retention: "30d"  # 5m resolution
+        low_resolution_retention: "90d"   # 1h resolution
+        
+        # Specific metric retention overrides
+        overrides:
+          - metric_pattern: "agar_request_duration_.*"
+            retention: "90d"
+            resolution: "15s"
+          - metric_pattern: "agar_active_players_.*"
+            retention: "365d"  # Business critical metric
+            resolution: "1m"
+          - metric_pattern: "agar_memory_usage_.*"
+            retention: "30d"
+            resolution: "1m"
+          - metric_pattern: "agar_debug_.*"
+            retention: "7d"
+            resolution: "15s"
+
+      # Logs retention (ELK Stack)
+      logs:
+        default_retention: "30d"
+        
+        # Log level specific retention
+        levels:
+          ERROR: "90d"
+          WARN: "60d"
+          INFO: "30d"
+          DEBUG: "7d"
+          TRACE: "3d"
+        
+        # Service specific retention
+        services:
+          agar-server: "30d"
+          nginx-ingress: "14d"
+          prometheus: "7d"
+          grafana: "7d"
+        
+        # Compliance logs (longer retention)
+        compliance:
+          audit_logs: "2555d"  # 7 years
+          security_events: "2555d"  # 7 years
+          access_logs: "365d"  # 1 year
+
+      # Traces retention (Jaeger/OpenTelemetry)
+      traces:
+        default_retention: "7d"
+        
+        # Trace type specific retention
+        types:
+          error_traces: "30d"
+          slow_traces: "14d"  # >100ms
+          normal_traces: "7d"
+          debug_traces: "3d"
+        
+        # Sampling configuration
+        sampling:
+          error_rate: 1.0      # 100% of error traces
+          slow_rate: 0.5       # 50% of slow traces
+          normal_rate: 0.1     # 10% of normal traces
+          debug_rate: 0.01     # 1% of debug traces
+
+      # Application Performance Monitoring data
+      apm:
+        default_retention: "30d"
+        
+        # APM data types
+        types:
+          performance_profiles: "14d"
+          error_snapshots: "60d"
+          user_sessions: "30d"
+          business_metrics: "365d"
+        
+        # Aggregated data retention
+        aggregations:
+          hourly: "90d"
+          daily: "365d"
+          weekly: "1095d"  # 3 years
+          monthly: "2555d"  # 7 years
+
+    # Archival configuration
+    archival:
+      enabled: true
+      storage_class: "GLACIER"
+      
+      # Data types to archive before deletion
+      archive_before_delete:
+        - compliance_logs
+        - business_metrics
+        - error_snapshots
+      
+      # Archive retention periods
+      archive_retention:
+        compliance_logs: "3650d"  # 10 years
+        business_metrics: "2555d"  # 7 years
+        error_snapshots: "365d"   # 1 year
+
+    # Automated cleanup configuration
+    cleanup:
+      enabled: true
+      schedule: "0 2 * * *"  # Daily at 2 AM
+      
+      # Cleanup thresholds
+      thresholds:
+        disk_usage_warning: 80  # Percentage
+        disk_usage_critical: 90  # Percentage
+        
+      # Emergency cleanup actions
+      emergency_cleanup:
+        enabled: true
+        actions:
+          - delete_debug_logs
+          - delete_trace_data
+          - compress_old_metrics
+          - archive_compliance_data
+
+    # Data purging configuration
+    purging:
+      enabled: true
+      
+      # Secure deletion for sensitive data
+      secure_deletion:
+        enabled: true
+        method: "DoD_5220.22-M"  # 3-pass overwrite
+        
+      # Data types requiring secure deletion
+      secure_delete_types:
+        - user_data
+        - authentication_logs
+        - security_events
+        - compliance_logs
+
+    # Monitoring and alerting for retention
+    monitoring:
+      enabled: true
+      
+      # Alerts for retention policy violations
+      alerts:
+        - name: "RetentionPolicyViolation"
+          condition: "data_age > retention_period"
+          severity: "warning"
+        - name: "ArchivalFailure"
+          condition: "archival_job_failed"
+          severity: "critical"
+        - name: "DiskSpaceHigh"
+          condition: "disk_usage > 85%"
+          severity: "warning"
+        - name: "DiskSpaceCritical"
+          condition: "disk_usage > 95%"
+          severity: "critical"

@@ -4,7 +4,7 @@
  */
 
 #include "world_manager.hpp"
-#include "../../shared/math.hpp"
+#include "shared/math.hpp"
 #include <iostream>
 #include <algorithm>
 

@@ -1,0 +1,300 @@
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+metadata:
+  name: agar-server-istio
+  namespace: istio-system
+spec:
+  values:
+    global:
+      meshID: agar-server-mesh
+      multiCluster:
+        clusterName: agar-server-cluster
+      network: agar-server-network
+  components:
+    pilot:
+      k8s:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+    ingressGateways:
+    - name: istio-ingressgateway
+      enabled: true
+      k8s:
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi
+        service:
+          type: LoadBalancer
+          ports:
+          - port: 15021
+            targetPort: 15021
+            name: status-port
+          - port: 80
+            targetPort: 8080
+            name: http2
+          - port: 443
+            targetPort: 8443
+            name: https
+          - port: 15443
+            targetPort: 15443
+            name: tls
+
+---
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: agar-server
+spec:
+  mtls:
+    mode: STRICT
+
+---
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: agar-server-authz
+  namespace: agar-server
+spec:
+  selector:
+    matchLabels:
+      app: agar-server
+  rules:
+  # Allow ingress gateway to access agar-server
+  - from:
+    - source:
+        principals: ["cluster.local/ns/istio-system/sa/istio-ingressgateway-service-account"]
+    to:
+    - operation:
+        methods: ["GET", "POST", "PUT", "DELETE"]
+        paths: ["/api/*", "/health", "/metrics"]
+  
+  # Allow monitoring to access metrics
+  - from:
+    - source:
+        namespaces: ["monitoring"]
+    to:
+    - operation:
+        methods: ["GET"]
+        paths: ["/metrics"]
+  
+  # Allow inter-service communication within namespace
+  - from:
+    - source:
+        namespaces: ["agar-server"]
+    to:
+    - operation:
+        methods: ["GET", "POST"]
+
+---
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: database-authz
+  namespace: agar-server
+spec:
+  selector:
+    matchLabels:
+      app: postgres
+  rules:
+  # Only allow agar-server to access database
+  - from:
+    - source:
+        principals: ["cluster.local/ns/agar-server/sa/agar-server"]
+    to:
+    - operation:
+        ports: ["5432"]
+
+---
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: redis-authz
+  namespace: agar-server
+spec:
+  selector:
+    matchLabels:
+      app: redis
+  rules:
+  # Only allow agar-server to access Redis
+  - from:
+    - source:
+        principals: ["cluster.local/ns/agar-server/sa/agar-server"]
+    to:
+    - operation:
+        ports: ["6379"]
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: agar-server-gateway
+  namespace: agar-server
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  - port:
+      number: 80
+      name: http
+      protocol: HTTP
+    hosts:
+    - "agar-server.local"
+    tls:
+      httpsRedirect: true
+  - port:
+      number: 443
+      name: https
+      protocol: HTTPS
+    tls:
+      mode: SIMPLE
+      credentialName: agar-server-tls-secret
+    hosts:
+    - "agar-server.local"
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: agar-server-vs
+  namespace: agar-server
+spec:
+  hosts:
+  - "agar-server.local"
+  gateways:
+  - agar-server-gateway
+  http:
+  - match:
+    - uri:
+        prefix: "/api/"
+    route:
+    - destination:
+        host: agar-server-service
+        port:
+          number: 8080
+    timeout: 30s
+    retries:
+      attempts: 3
+      perTryTimeout: 10s
+  - match:
+    - uri:
+        exact: "/health"
+    route:
+    - destination:
+        host: agar-server-service
+        port:
+          number: 8080
+  - match:
+    - uri:
+        exact: "/metrics"
+    route:
+    - destination:
+        host: agar-server-service
+        port:
+          number: 9090
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: agar-server-dr
+  namespace: agar-server
+spec:
+  host: agar-server-service
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http1MaxPendingRequests: 50
+        http2MaxRequests: 100
+        maxRequestsPerConnection: 10
+        maxRetries: 3
+        consecutiveGatewayErrors: 5
+        interval: 30s
+        baseEjectionTime: 30s
+        maxEjectionPercent: 50
+    outlierDetection:
+      consecutiveGatewayErrors: 5
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: postgres-dr
+  namespace: agar-server
+spec:
+  host: postgres-service
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+    connectionPool:
+      tcp:
+        maxConnections: 20
+        connectTimeout: 10s
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: redis-dr
+  namespace: agar-server
+spec:
+  host: redis-service
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+    connectionPool:
+      tcp:
+        maxConnections: 50
+        connectTimeout: 5s
+
+---
+apiVersion: security.istio.io/v1beta1
+kind: RequestAuthentication
+metadata:
+  name: agar-server-jwt
+  namespace: agar-server
+spec:
+  selector:
+    matchLabels:
+      app: agar-server
+  jwtRules:
+  - issuer: "https://agar-server.local/auth"
+    jwksUri: "https://agar-server.local/auth/.well-known/jwks.json"
+    audiences:
+    - "agar-server-api"
+
+---
+apiVersion: telemetry.istio.io/v1alpha1
+kind: Telemetry
+metadata:
+  name: agar-server-metrics
+  namespace: agar-server
+spec:
+  metrics:
+  - providers:
+    - name: prometheus
+  - overrides:
+    - match:
+        metric: ALL_METRICS
+      tagOverrides:
+        request_id:
+          operation: UPSERT
+          value: "%{REQUEST_ID}"
+        user_id:
+          operation: UPSERT
+          value: "%{USER_ID}"

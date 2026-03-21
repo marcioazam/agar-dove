@@ -9,7 +9,7 @@
 #pragma once
 
 #include "protocol_core.hpp"
-#include "../../../include/agar_server/result.hpp"
+#include "agar_server/result.hpp"
 #include <cstdint>
 #include <memory>
 #include <vector>

@@ -1,0 +1,254 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: apm-config
+  namespace: agar-server
+data:
+  apm-config.yml: |
+    # Application Performance Monitoring Configuration
+    apm:
+      enabled: true
+      service_name: "agar-server"
+      environment: "${ENVIRONMENT}"
+      
+      # APM Server configuration
+      server:
+        url: "${APM_SERVER_URL}"
+        secret_token: "${APM_SECRET_TOKEN}"
+        
+      # Sampling configuration
+      sampling:
+        transaction_sample_rate: 0.1  # 10% of transactions
+        error_sample_rate: 1.0        # 100% of errors
+        
+        # Dynamic sampling based on load
+        adaptive_sampling:
+          enabled: true
+          max_traces_per_second: 1000
+          target_traces_per_second: 100
+        
+        # Service-specific sampling
+        services:
+          agar-server: 0.1
+          nginx-ingress: 0.05
+          prometheus: 0.01
+
+      # Transaction configuration
+      transactions:
+        # Automatically instrument these operations
+        auto_instrument:
+          - http_requests
+          - database_queries
+          - cache_operations
+          - message_queue_operations
+        
+        # Custom transaction types
+        custom_types:
+          - name: "game_tick"
+            pattern: "game_tick_*"
+            sample_rate: 0.5
+          - name: "player_action"
+            pattern: "player_*"
+            sample_rate: 0.2
+          - name: "collision_detection"
+            pattern: "collision_*"
+            sample_rate: 0.1
+
+      # Error tracking configuration
+      error_tracking:
+        enabled: true
+        
+        # Error capture settings
+        capture:
+          stack_trace_limit: 50
+          source_lines_error_app_frames: 5
+          source_lines_error_library_frames: 0
+          
+        # Error filtering
+        filters:
+          # Ignore common non-critical errors
+          ignore_patterns:
+            - "Client disconnected"
+            - "Connection reset by peer"
+            - "Broken pipe"
+          
+          # Group similar errors
+          grouping:
+            - pattern: "Database connection timeout"
+              group: "database_connectivity"
+            - pattern: "Memory allocation failed"
+              group: "memory_issues"
+
+      # Performance monitoring
+      performance:
+        enabled: true
+        
+        # CPU profiling
+        cpu_profiling:
+          enabled: true
+          interval: "10s"
+          duration: "10s"
+          
+        # Memory profiling
+        memory_profiling:
+          enabled: true
+          interval: "30s"
+          
+        # Custom metrics
+        custom_metrics:
+          - name: "active_players"
+            type: "gauge"
+            description: "Number of active players"
+          - name: "game_events_per_second"
+            type: "counter"
+            description: "Game events processed per second"
+          - name: "collision_detection_time"
+            type: "histogram"
+            description: "Time spent on collision detection"
+
+      # Distributed tracing
+      tracing:
+        enabled: true
+        
+        # OpenTelemetry configuration
+        opentelemetry:
+          endpoint: "${OTEL_EXPORTER_OTLP_ENDPOINT}"
+          headers:
+            authorization: "Bearer ${OTEL_AUTH_TOKEN}"
+        
+        # Trace correlation
+        correlation:
+          enabled: true
+          header_name: "X-Trace-ID"
+          
+        # Span configuration
+        spans:
+          max_queue_size: 1000
+          batch_timeout: "5s"
+          max_batch_size: 100
+
+      # Real User Monitoring (RUM)
+      rum:
+        enabled: true
+        
+        # Client-side monitoring
+        client_monitoring:
+          enabled: true
+          sample_rate: 0.1
+          
+        # User session tracking
+        session_tracking:
+          enabled: true
+          session_timeout: "30m"
+          
+        # Performance metrics
+        performance_metrics:
+          - page_load_time
+          - first_contentful_paint
+          - largest_contentful_paint
+          - cumulative_layout_shift
+          - first_input_delay
+
+      # Business metrics
+      business_metrics:
+        enabled: true
+        
+        # Game-specific metrics
+        game_metrics:
+          - name: "player_retention_rate"
+            calculation: "daily_active_users / total_registered_users"
+          - name: "average_session_duration"
+            calculation: "sum(session_duration) / count(sessions)"
+          - name: "revenue_per_user"
+            calculation: "total_revenue / active_users"
+        
+        # Performance KPIs
+        performance_kpis:
+          - name: "response_time_sla"
+            target: "< 50ms"
+            measurement: "p95_response_time"
+          - name: "availability_sla"
+            target: "> 99.9%"
+            measurement: "uptime_percentage"
+          - name: "error_rate_sla"
+            target: "< 0.1%"
+            measurement: "error_rate_percentage"
+
+      # Alerting integration
+      alerting:
+        enabled: true
+        
+        # Performance alerts
+        performance_alerts:
+          - name: "HighResponseTime"
+            condition: "p95_response_time > 100ms"
+            duration: "5m"
+            severity: "warning"
+          - name: "HighErrorRate"
+            condition: "error_rate > 1%"
+            duration: "2m"
+            severity: "critical"
+          - name: "MemoryLeak"
+            condition: "memory_usage_trend > 10% over 1h"
+            duration: "10m"
+            severity: "warning"
+        
+        # Business alerts
+        business_alerts:
+          - name: "PlayerDropoff"
+            condition: "active_players < 80% of daily_average"
+            duration: "15m"
+            severity: "warning"
+          - name: "RevenueDecline"
+            condition: "hourly_revenue < 50% of daily_average"
+            duration: "30m"
+            severity: "critical"
+
+      # Data export configuration
+      data_export:
+        enabled: true
+        
+        # Export destinations
+        destinations:
+          - type: "elasticsearch"
+            endpoint: "${ELASTICSEARCH_URL}"
+            index_pattern: "apm-agar-server-*"
+          - type: "s3"
+            bucket: "${APM_S3_BUCKET}"
+            prefix: "apm-data/"
+          - type: "bigquery"
+            project: "${GCP_PROJECT}"
+            dataset: "apm_data"
+        
+        # Export schedule
+        schedule:
+          raw_data: "0 */6 * * *"      # Every 6 hours
+          aggregated_data: "0 2 * * *"  # Daily at 2 AM
+          business_metrics: "0 1 * * *" # Daily at 1 AM
+
+      # Privacy and compliance
+      privacy:
+        enabled: true
+        
+        # Data anonymization
+        anonymization:
+          enabled: true
+          fields_to_anonymize:
+            - user_id
+            - ip_address
+            - session_id
+          
+        # GDPR compliance
+        gdpr:
+          enabled: true
+          data_retention: "30d"
+          right_to_be_forgotten: true
+          
+        # Data masking
+        data_masking:
+          enabled: true
+          patterns:
+            - field: "email"
+              mask: "***@***.***"
+            - field: "username"
+              mask: "user_***"

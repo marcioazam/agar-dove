@@ -97,6 +97,19 @@ void ServerConfig::loadDefaults() {
     development.enableAdminAPI = false;
     development.adminPort = 8081;
     development.enableHotReload = false;
+
+    // Database defaults
+    database.enabled = false;
+    database.host = "localhost";
+    database.port = 5432;
+    database.database = "agar_game";
+    database.username = "";
+    database.password = "";
+    database.sslMode = "require";
+    database.maxConnections = 10;
+    database.connectionTimeout = 30;
+    database.idleTimeout = 300;
+    database.enablePooling = true;
 }
 
 bool ServerConfig::validate() const {
@@ -126,7 +139,10 @@ bool ServerConfig::validate() const {
     
     auto performanceError = ConfigValidation::validatePerformance(performance);
     if (!performanceError.empty()) errors.push_back("Performance: " + performanceError);
-    
+
+    auto databaseError = ConfigValidation::validateDatabase(database);
+    if (!databaseError.empty()) errors.push_back("Database: " + databaseError);
+
     // Print errors if any
     if (!errors.empty()) {
         std::cerr << "Configuration validation errors:" << std::endl;
@@ -629,6 +645,21 @@ std::optional<ServerConfig> ConfigLoader::parseJSON(const std::string& jsonStr) 
         config.development.enableHotReload = development->getAs<JsonBool>("enableHotReload", config.development.enableHotReload);
     }
 
+    // Parse database configuration
+    if (auto database = root->getObject("database")) {
+        config.database.enabled = database->getAs<JsonBool>("enabled", config.database.enabled);
+        config.database.host = database->getAs<JsonString>("host", config.database.host);
+        config.database.port = static_cast<uint16_t>(database->getAs<JsonNumber>("port", config.database.port));
+        config.database.database = database->getAs<JsonString>("database", config.database.database);
+        config.database.username = database->getAs<JsonString>("username", config.database.username);
+        config.database.password = database->getAs<JsonString>("password", config.database.password);
+        config.database.sslMode = database->getAs<JsonString>("sslMode", config.database.sslMode);
+        config.database.maxConnections = static_cast<uint32_t>(database->getAs<JsonNumber>("maxConnections", config.database.maxConnections));
+        config.database.connectionTimeout = static_cast<uint32_t>(database->getAs<JsonNumber>("connectionTimeout", config.database.connectionTimeout));
+        config.database.idleTimeout = static_cast<uint32_t>(database->getAs<JsonNumber>("idleTimeout", config.database.idleTimeout));
+        config.database.enablePooling = database->getAs<JsonBool>("enablePooling", config.database.enablePooling);
+    }
+
     logConfig("Successfully parsed JSON configuration");
     return config;
 }
@@ -760,139 +791,6 @@ void ConfigLoader::logConfig(const std::string& message, const std::string& leve
     std::cout << "[CONFIG:" << level << "] " << message << std::endl;
 }
 
-// ConfigValidation implementation
-
-namespace ConfigValidation {
-
-/**
- * @brief Validate IPv4 address format and range
- * @param ip IP address string to validate
- * @return true if valid IPv4, false otherwise
- */
-static bool isValidIPv4(const std::string& ip) {
-    // Regex to match IPv4 format with proper octet boundaries
-    std::regex ipRegex(R"(^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$)");
-    std::smatch matches;
-
-    if (!std::regex_match(ip, matches, ipRegex)) {
-        return false;
-    }
-
-    // Validate each octet is in range [0, 255]
-    for (size_t i = 1; i <= 4; ++i) {
-        try {
-            int octet = std::stoi(matches[i].str());
-            if (octet < 0 || octet > 255) {
-                return false;
-            }
-        } catch (const std::exception&) {
-            return false;
-        }
-    }
-
-    return true;
-}
-
-std::string validateNetwork(const ServerConfig::Network& config) {
-    if (config.port == 0) return "Port cannot be 0";
-    if (config.maxConnections == 0) return "Max connections cannot be 0";
-    if (config.connectionTimeout == 0) return "Connection timeout cannot be 0";
-    if (config.messageRateLimit == 0) return "Message rate limit cannot be 0";
-    if (config.maxMessageSize == 0) return "Max message size cannot be 0";
-
-    // Validate IP address format with proper range checking (OWASP A05: Security Misconfiguration)
-    if (!isValidIPv4(config.bindAddress)) {
-        return "Invalid bind address: octets must be in range 0-255";
-    }
-
-    return "";
-}
-
-std::string validateWorld(const ServerConfig::World& config) {
-    if (config.width <= 0.0f) return "World width must be positive";
-    if (config.height <= 0.0f) return "World height must be positive";
-    if (config.pelletCount == 0) return "Pellet count cannot be 0";
-    if (config.pelletRadius <= 0.0f) return "Pellet radius must be positive";
-    if (config.pelletMass <= 0.0f) return "Pellet mass must be positive";
-    if (config.playerStartRadius <= 0.0f) return "Player start radius must be positive";
-    if (config.playerStartMass <= 0.0f) return "Player start mass must be positive";
-    if (config.playerMaxSpeed <= 0.0f) return "Player max speed must be positive";
-    if (config.massToRadiusRatio <= 0.0f) return "Mass to radius ratio must be positive";
-    if (config.speedDecayFactor <= 0.0f || config.speedDecayFactor > 1.0f) {
-        return "Speed decay factor must be between 0 and 1";
-    }
-    
-    return "";
-}
-
-std::string validateSpatial(const ServerConfig::Spatial& config) {
-    if (config.cellSize <= 0.0f) return "Cell size must be positive";
-    if (config.maxEntitiesPerCell == 0) return "Max entities per cell cannot be 0";
-    if (config.queryRadius <= 0.0f) return "Query radius must be positive";
-    
-    return "";
-}
-
-std::string validateAOI(const ServerConfig::AOI& config) {
-    if (config.aoiRadius <= 0.0f) return "AOI radius must be positive";
-    if (config.maxEntitiesInAOI == 0) return "Max entities in AOI cannot be 0";
-    if (config.updateFrequency == 0) return "Update frequency cannot be 0";
-    if (config.updateFrequency > 1000) return "Update frequency too high (max 1000 Hz)";
-    
-    return "";
-}
-
-std::string validateGameTick(const ServerConfig::GameTick& config) {
-    if (config.tickRate == 0) return "Tick rate cannot be 0";
-    if (config.tickRate > 1000) return "Tick rate too high (max 1000 Hz)";
-    if (config.maxInputsPerTick == 0) return "Max inputs per tick cannot be 0";
-    if (config.maxInputAge == 0) return "Max input age cannot be 0";
-    if (config.maxMovementSpeed <= 0.0f) return "Max movement speed must be positive";
-    if (config.inputBufferSize == 0) return "Input buffer size cannot be 0";
-    
-    return "";
-}
-
-std::string validateSecurity(const ServerConfig::Security& config) {
-    if (config.maxPlayersPerIP == 0) return "Max players per IP cannot be 0";
-    if (config.banDuration == 0) return "Ban duration cannot be 0";
-
-    // Validate IP addresses in banned/admin lists with proper range checking
-    for (const auto& ip : config.bannedIPs) {
-        if (!isValidIPv4(ip)) {
-            return "Invalid IP address in banned list (octets must be 0-255): " + ip;
-        }
-    }
-
-    for (const auto& ip : config.adminIPs) {
-        if (!isValidIPv4(ip)) {
-            return "Invalid IP address in admin list (octets must be 0-255): " + ip;
-        }
-    }
-
-    return "";
-}
-
-std::string validateLogging(const ServerConfig::Logging& config) {
-    if (config.logLevel != "DEBUG" && config.logLevel != "INFO" && 
-        config.logLevel != "WARN" && config.logLevel != "ERROR") {
-        return "Invalid log level: " + config.logLevel;
-    }
-    
-    if (config.maxLogFileSize == 0) return "Max log file size cannot be 0";
-    if (config.maxLogFiles == 0) return "Max log files cannot be 0";
-    
-    return "";
-}
-
-std::string validatePerformance(const ServerConfig::Performance& config) {
-    if (config.workerThreads > 1000) return "Too many worker threads (max 1000)";
-    if (config.memoryPoolSize == 0) return "Memory pool size cannot be 0";
-    if (config.gcInterval == 0) return "GC interval cannot be 0";
-    
-    return "";
-}
-
-} // namespace ConfigValidation
+// ConfigValidation is implemented in config_validation.cpp
 
 } // namespace agar

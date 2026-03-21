@@ -4,7 +4,7 @@
  */
 
 #include "game_state_updater.hpp"
-#include "../../shared/math.hpp"
+#include "shared/math.hpp"
 #include <algorithm>
 #include <iostream>
 

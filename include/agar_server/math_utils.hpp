@@ -1,14 +1,22 @@
 /**
  * @file math_utils.hpp
- * @brief Comprehensive math utilities for the agar-lite server
- * 
- * This file provides all mathematical utilities needed for the game,
- * including random generation, interpolation, and game-specific calculations.
+ * @brief Server-side math utilities: random generation, physics, game formulas.
+ *
+ * Provides game-specific math that the server needs beyond what Vec2 offers:
+ *   - Random position/float/int generation (thread-safe)
+ *   - Physics: mass→radius, mass→speed, movement with bounds
+ *   - Collision helpers: separation force, safe spawn position
+ *   - Input validation and sanitization
+ *
+ * Mathematical constants (PI, TWO_PI, HALF_PI, EPSILON) come from
+ * shared/types.hpp via the constants namespace.
+ *
+ * @see shared/types.hpp — Vec2, collision utilities, constants
  */
 
 #pragma once
 
-#include "vec2.hpp"
+#include "shared/types.hpp"  // Import Vec2, circleCollision, etc.
 #include <cmath>
 #include <random>
 #include <algorithm>
@@ -17,10 +25,10 @@
 
 namespace agar {
 
-// Mathematical constants
-constexpr float PI = 3.14159265359f;
-constexpr float TWO_PI = 2.0f * PI;
-constexpr float HALF_PI = PI / 2.0f;
+// Import canonical constants so existing code using agar::PI still compiles.
+using constants::PI;
+using constants::TWO_PI;
+using constants::HALF_PI;
 
 // Utility functions
 

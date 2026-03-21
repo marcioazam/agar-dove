@@ -22,33 +22,55 @@ GameStateManager::~GameStateManager() {
 }
 
 void GameStateManager::ProcessSnapshot(const protocol::SnapshotDelta& snapshot) {
+    std::cout << "[DEBUG] ProcessSnapshot called: tick=" << snapshot.serverTick
+              << " type=" << static_cast<int>(snapshot.header.type)
+              << " playerState.id=" << snapshot.playerState.id
+              << " pos=(" << snapshot.playerState.x << "," << snapshot.playerState.y << ")"
+              << " radius=" << snapshot.playerState.radius
+              << " addedCount=" << snapshot.addedCount
+              << " removedCount=" << snapshot.removedCount
+              << " updatedCount=" << snapshot.updatedCount << std::endl;
+
     // Validate snapshot
     if (!snapshot.isValid()) {
-        std::cerr << "GameStateManager: Received invalid snapshot" << std::endl;
+        std::cerr << "GameStateManager: Received invalid snapshot!" << std::endl;
+        std::cerr << "  - type valid: " << (snapshot.header.type == protocol::MessageType::SnapshotDelta) << std::endl;
+        std::cerr << "  - playerState valid: " << snapshot.playerState.isValid() << std::endl;
+        std::cerr << "  - counts match: added(" << snapshot.addedCount << "==" << snapshot.added.size() << ") "
+                  << "removed(" << snapshot.removedCount << "==" << snapshot.removed.size() << ") "
+                  << "updated(" << snapshot.updatedCount << "==" << snapshot.updated.size() << ")" << std::endl;
         return;
     }
-    
-    // Update local player state from yourState
-    if (snapshot.yourState.isValid()) {
-        m_localPlayerId = snapshot.yourState.id;
-        m_localPlayerState.updateFromData(snapshot.yourState);
+
+    // Update local player state from playerState
+    if (snapshot.playerState.isValid()) {
+        uint32_t oldPlayerId = m_localPlayerId;
+        m_localPlayerId = snapshot.playerState.id;
+        m_localPlayerState.updateFromData(snapshot.playerState);
+        if (oldPlayerId != m_localPlayerId || m_localPlayerId == snapshot.playerState.id) {
+            std::cout << "[DEBUG] Local player updated: id=" << m_localPlayerId
+                      << " pos=(" << m_localPlayerState.x << "," << m_localPlayerState.y << ")"
+                      << " radius=" << m_localPlayerState.radius << std::endl;
+        }
+    } else {
+        std::cerr << "[WARN] playerState is invalid, skipping local player update" << std::endl;
     }
-    
+
     // Process added entities
     for (const auto& entityData : snapshot.added) {
         AddEntity(entityData);
     }
-    
+
     // Process removed entities
     for (uint32_t entityId : snapshot.removed) {
         RemoveEntity(entityId);
     }
-    
+
     // Process updated entities
     for (const auto& entityData : snapshot.updated) {
         UpdateEntity(entityData);
     }
-    
+
     // Update last update time
     m_lastUpdateTime = std::chrono::high_resolution_clock::now();
 }
@@ -218,49 +240,48 @@ bool GameStateManager::ValidateEntityId(uint32_t entityId) const {
 
 bool GameStateManager::ValidateEntityData(const protocol::EntityData& data) const {
     // Security-first validation: Allowlist approach, validate all inputs
-    
+
     // Use protocol validation first
     if (!data.isValid()) {
         return false;
     }
-    
+
     // Requirement 4.8: Validate entity ID range
     if (!ValidateEntityId(data.id)) {
         return false;
     }
-    
+
     // Requirement 12.2: Validate coordinates within reasonable world bounds
     // Security: Prevent integer overflow and out-of-bounds access
     if (std::abs(data.x) > WORLD_BOUNDS || std::abs(data.y) > WORLD_BOUNDS) {
         return false;
     }
-    
-    // Security: Validate non-negative values (allowlist validation)
-    if (data.radius < 0.0f || data.mass < 0.0f) {
+
+    // Security: Validate non-negative radius (allowlist validation)
+    if (data.radius < 0.0f) {
         return false;
     }
-    
+
     // Security: Validate reasonable upper bounds to prevent resource exhaustion
     static constexpr float MAX_RADIUS = 10000.0f;
-    static constexpr float MAX_MASS = 1000000.0f;
-    
-    if (data.radius > MAX_RADIUS || data.mass > MAX_MASS) {
+
+    if (data.radius > MAX_RADIUS) {
         return false;
     }
-    
+
     // Requirement 12.9: Validate floating-point values for NaN and infinity
     // Security: Prevent undefined behavior from invalid floating-point values
-    if (!std::isfinite(data.x) || !std::isfinite(data.y) || 
-        !std::isfinite(data.radius) || !std::isfinite(data.mass)) {
+    if (!std::isfinite(data.x) || !std::isfinite(data.y) ||
+        !std::isfinite(data.radius)) {
         return false;
     }
-    
+
     // Security: Validate entity type is within known enum range
-    if (data.type != protocol::EntityType::Pellet && 
-        data.type != protocol::EntityType::Player) {
+    if (data.type != protocol::EntityType::PELLET &&
+        data.type != protocol::EntityType::PLAYER) {
         return false;
     }
-    
+
     return true;
 }
 
@@ -297,26 +318,25 @@ bool GameStateManager::ValidateWorldCoordinates(float x, float y) const {
     return true;
 }
 
-bool GameStateManager::ValidateEntityProperties(float radius, float mass) const {
+bool GameStateManager::ValidateEntityProperties(float radius, [[maybe_unused]] float mass) const {
     // Security: Validate entity properties are within reasonable bounds
     // Allowlist validation approach
-    
-    if (!std::isfinite(radius) || !std::isfinite(mass)) {
+
+    if (!std::isfinite(radius)) {
         return false;
     }
-    
-    if (radius < 0.0f || mass < 0.0f) {
+
+    if (radius < 0.0f) {
         return false;
     }
-    
+
     // Security: Prevent resource exhaustion with reasonable upper bounds
     static constexpr float MAX_RADIUS = 10000.0f;
-    static constexpr float MAX_MASS = 1000000.0f;
-    
-    if (radius > MAX_RADIUS || mass > MAX_MASS) {
+
+    if (radius > MAX_RADIUS) {
         return false;
     }
-    
+
     return true;
 }
 

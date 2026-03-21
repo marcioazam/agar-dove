@@ -1,0 +1,111 @@
+# Development environment values for agar-server
+# Override default values for development deployment
+
+global:
+  environment: development
+
+# Use development image tag
+image:
+  tag: "dev"
+  pullPolicy: Always
+
+# Reduced resources for development
+deployment:
+  replicaCount: 1
+  strategy: RollingUpdate
+
+resources:
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+  requests:
+    cpu: 250m
+    memory: 256Mi
+
+# Disable autoscaling in development
+autoscaling:
+  enabled: false
+
+# Smaller persistent storage
+persistence:
+  size: 5Gi
+
+# Development-specific configuration
+config:
+  server:
+    maxPlayers: 100
+    maxConnections: 200
+  performance:
+    arenaSizeMB: 16
+    maxConcurrentConnections: 200
+
+# Enable debug logging
+env:
+  - name: POD_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+  - name: POD_NAMESPACE
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.namespace
+  - name: AGAR_CONFIG_PATH
+    value: "/etc/agar-lite/server-config.json"
+  - name: AGAR_LOG_LEVEL
+    value: "DEBUG"
+  - name: AGAR_DATA_PATH
+    value: "/var/lib/agar-lite"
+
+# Disable network policies for easier development
+networkPolicy:
+  enabled: false
+
+# Use NodePort for easier access
+service:
+  type: NodePort
+  ports:
+    game:
+      port: 8080
+      targetPort: 8080
+      nodePort: 30080
+    metrics:
+      port: 8081
+      targetPort: 8081
+      nodePort: 30081
+
+# Development ingress
+ingress:
+  enabled: true
+  hosts:
+    - host: agar-dev.local
+      paths:
+        - path: /
+          pathType: Prefix
+          service:
+            name: agar-server
+            port: 8080
+  tls: []
+
+# Disable monitoring in development
+monitoring:
+  enabled: false
+  prometheus:
+    enabled: false
+    serviceMonitor:
+      enabled: false
+  grafana:
+    enabled: false
+    dashboards:
+      enabled: false
+
+# Use embedded database for development
+postgresql:
+  enabled: false
+
+redis:
+  enabled: false
+
+# Disable secrets management
+secrets:
+  vault:
+    enabled: false

@@ -294,7 +294,7 @@ void Renderer::DrawEntity(const Entity& entity, uint32_t localPlayerId) {
     
     // Choose color based on entity type and whether it's the local player
     SDL_Color color;
-    if (entity.type == protocol::EntityType::Pellet) {
+    if (entity.type == protocol::EntityType::PELLET) {
         color = PELLET_COLOR;
     } else if (entity.id == localPlayerId) {
         color = LOCAL_PLAYER_COLOR;

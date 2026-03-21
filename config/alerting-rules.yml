@@ -1,0 +1,140 @@
+groups:
+  - name: agar_server_alerts
+    rules:
+      # High latency alert
+      - alert: HighLatency
+        expr: histogram_quantile(0.95, rate(agar_request_duration_seconds_bucket[5m])) > 0.001
+        for: 2m
+        labels:
+          severity: warning
+          service: agar-server
+        annotations:
+          summary: "High request latency detected"
+          description: "95th percentile latency is {{ $value }}s, above 1ms threshold"
+          runbook_url: "https://docs.agar-server.com/runbooks/high-latency"
+
+      # Critical latency alert
+      - alert: CriticalLatency
+        expr: histogram_quantile(0.95, rate(agar_request_duration_seconds_bucket[5m])) > 0.005
+        for: 1m
+        labels:
+          severity: critical
+          service: agar-server
+        annotations:
+          summary: "Critical request latency detected"
+          description: "95th percentile latency is {{ $value }}s, above 5ms critical threshold"
+          runbook_url: "https://docs.agar-server.com/runbooks/critical-latency"
+
+      # High error rate alert
+      - alert: HighErrorRate
+        expr: rate(agar_errors_total[5m]) > 1
+        for: 2m
+        labels:
+          severity: warning
+          service: agar-server
+        annotations:
+          summary: "High error rate detected"
+          description: "Error rate is {{ $value }} errors/sec, above 1/sec threshold"
+          runbook_url: "https://docs.agar-server.com/runbooks/high-error-rate"
+
+      # Critical error rate alert
+      - alert: CriticalErrorRate
+        expr: rate(agar_errors_total[5m]) > 10
+        for: 1m
+        labels:
+          severity: critical
+          service: agar-server
+        annotations:
+          summary: "Critical error rate detected"
+          description: "Error rate is {{ $value }} errors/sec, above 10/sec critical threshold"
+          runbook_url: "https://docs.agar-server.com/runbooks/critical-error-rate"
+
+      # High memory usage alert
+      - alert: HighMemoryUsage
+        expr: agar_memory_usage_bytes / 1024 / 1024 > 1024
+        for: 5m
+        labels:
+          severity: warning
+          service: agar-server
+        annotations:
+          summary: "High memory usage detected"
+          description: "Memory usage is {{ $value }}MB, above 1GB threshold"
+          runbook_url: "https://docs.agar-server.com/runbooks/high-memory"
+
+      # Critical memory usage alert
+      - alert: CriticalMemoryUsage
+        expr: agar_memory_usage_bytes / 1024 / 1024 > 2048
+        for: 2m
+        labels:
+          severity: critical
+          service: agar-server
+        annotations:
+          summary: "Critical memory usage detected"
+          description: "Memory usage is {{ $value }}MB, above 2GB critical threshold"
+          runbook_url: "https://docs.agar-server.com/runbooks/critical-memory"
+
+      # Service availability alert
+      - alert: ServiceDown
+        expr: up{job="agar-server"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: agar-server
+        annotations:
+          summary: "Agar server is down"
+          description: "Agar server instance {{ $labels.instance }} is not responding"
+          runbook_url: "https://docs.agar-server.com/runbooks/service-down"
+
+      # SLA breach alert (99.9% availability)
+      - alert: SLABreach
+        expr: (1 - rate(agar_request_failures_total[1h]) / rate(agar_requests_total[1h])) < 0.999
+        for: 5m
+        labels:
+          severity: critical
+          service: agar-server
+        annotations:
+          summary: "SLA breach detected"
+          description: "Availability is {{ $value | humanizePercentage }}, below 99.9% SLA"
+          runbook_url: "https://docs.agar-server.com/runbooks/sla-breach"
+
+      # Player capacity alert
+      - alert: HighPlayerLoad
+        expr: agar_active_players_total > 8000
+        for: 2m
+        labels:
+          severity: warning
+          service: agar-server
+        annotations:
+          summary: "High player load detected"
+          description: "Active players: {{ $value }}, approaching capacity limit"
+          runbook_url: "https://docs.agar-server.com/runbooks/high-player-load"
+
+      # Network throughput alert
+      - alert: HighNetworkThroughput
+        expr: rate(agar_network_bytes_sent_total[5m]) > 100000000
+        for: 3m
+        labels:
+          severity: warning
+          service: agar-server
+        annotations:
+          summary: "High network throughput detected"
+          description: "Network throughput: {{ $value | humanizeBytes }}/sec, above 100MB/sec"
+          runbook_url: "https://docs.agar-server.com/runbooks/high-network-throughput"
+
+  - name: agar_server_sli_alerts
+    rules:
+      # SLI tracking for latency
+      - record: agar:sli_latency_good
+        expr: histogram_quantile(0.95, rate(agar_request_duration_seconds_bucket[5m])) < 0.001
+
+      # SLI tracking for availability
+      - record: agar:sli_availability_good
+        expr: up{job="agar-server"}
+
+      # SLI tracking for error rate
+      - record: agar:sli_error_rate_good
+        expr: rate(agar_errors_total[5m]) < 1
+
+      # Composite SLI score
+      - record: agar:sli_composite_score
+        expr: (agar:sli_latency_good + agar:sli_availability_good + agar:sli_error_rate_good) / 3

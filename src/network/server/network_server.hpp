@@ -231,7 +231,11 @@ private:
     // Statistics
     mutable std::mutex stats_mutex_;
     NetworkServerStats stats_;
-    
+
+    // World configuration for JoinAccept responses
+    uint16_t world_width_ = 2000;
+    uint16_t world_height_ = 2000;
+
     void setupHandlers();
     void setupHealthChecks();
     void startAccept();

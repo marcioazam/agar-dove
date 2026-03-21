@@ -144,34 +144,41 @@ void NetworkManager::ConnectAndJoin(const std::string& host, uint16_t port, cons
         }
         return;
     }
-    
+
     if (m_connectionState != ConnectionState::Disconnected) {
         if (connectionCallback) {
             connectionCallback(false, "Already connected or connecting");
         }
         return;
     }
-    
+
     // Store callbacks and player name for auto-join
+    // NOTE: m_connectionCallback will be called ONLY from HandleJoinAccept, not from ConnectAsync callback
     m_connectionCallback = connectionCallback;
     m_joinAcceptCallback = joinCallback;
     m_pendingPlayerName = playerName;
-    
-    // Connect first
-    ConnectAsync(host, port, [this](bool success, const std::string& error) {
+
+    // Connect first - use a local callback that sends JoinRequest but does NOT call m_connectionCallback
+    // m_connectionCallback will be called later in HandleJoinAccept when JoinAccept is received
+    ConnectionCallback userCallback = connectionCallback; // Capture for error handling
+    ConnectAsync(host, port, [this, userCallback](bool success, const std::string& error) {
         if (success) {
             // Send join request automatically after connection
             protocol::JoinRequest joinRequest(m_pendingPlayerName);
             if (!SendJoinRequest(joinRequest)) {
-                if (m_connectionCallback) {
-                    m_connectionCallback(false, "Failed to send join request");
+                if (userCallback) {
+                    userCallback(false, "Failed to send join request");
                 }
+                // Clear m_connectionCallback since we already reported failure
+                m_connectionCallback = nullptr;
             }
-            // Connection callback will be called when JoinAccept is received
+            // Success callback will be called later in HandleJoinAccept when JoinAccept is received
         } else {
-            if (m_connectionCallback) {
-                m_connectionCallback(false, error);
+            if (userCallback) {
+                userCallback(false, error);
             }
+            // Clear m_connectionCallback since we already reported failure
+            m_connectionCallback = nullptr;
         }
     });
 }
@@ -183,15 +190,16 @@ void NetworkManager::ConnectAsync(const std::string& host, uint16_t port, Connec
         }
         return;
     }
-    
+
     if (m_connectionState != ConnectionState::Disconnected) {
         if (callback) {
             callback(false, "Already connected or connecting");
         }
         return;
     }
-    
-    m_connectionCallback = callback;
+
+    // Store in async callback (NOT m_connectionCallback which is for user's join callback)
+    m_asyncConnectCallback = callback;
     m_connectedHost = host;
     m_connectedPort = port;
     m_connectionState = ConnectionState::Connecting;
@@ -245,23 +253,10 @@ bool NetworkManager::SendMessage(const std::vector<uint8_t>& data) {
     }
     
     try {
-        // Create message with header (length prefix)
-        std::vector<uint8_t> message;
-        message.reserve(MESSAGE_HEADER_SIZE + data.size());
-        
-        // Add length header (little-endian)
-        uint32_t length = static_cast<uint32_t>(data.size());
-        message.push_back(static_cast<uint8_t>(length & 0xFF));
-        message.push_back(static_cast<uint8_t>((length >> 8) & 0xFF));
-        message.push_back(static_cast<uint8_t>((length >> 16) & 0xFF));
-        message.push_back(static_cast<uint8_t>((length >> 24) & 0xFF));
-        
-        // Add message data
-        message.insert(message.end(), data.begin(), data.end());
-        
-        // Send synchronously for now (in real implementation, this would be async)
-        int result = send(m_pImpl->socket, reinterpret_cast<const char*>(message.data()), 
-                         static_cast<int>(message.size()), 0);
+        // Send message directly without additional length prefix
+        // The protocol header already contains the length field
+        int result = send(m_pImpl->socket, reinterpret_cast<const char*>(data.data()),
+                         static_cast<int>(data.size()), 0);
         
         if (result == SOCKET_ERROR) {
             LogError(NetworkError::SendFailed, 
@@ -290,12 +285,73 @@ bool NetworkManager::SendMessage(const std::vector<uint8_t>& data) {
 }
 
 bool NetworkManager::SendJoinRequest(const protocol::JoinRequest& request) {
-    auto data = protocol::MessageSerializer::serialize(request);
+    // Manual serialization with correct sizes (35 bytes total)
+    // Header: 1 byte type + 2 bytes length (network byte order)
+    // Body: 32 bytes playerName
+    constexpr size_t PACKET_SIZE = 35;
+    std::vector<uint8_t> data(PACKET_SIZE);
+    size_t offset = 0;
+
+    // Type (1 byte)
+    data[offset++] = static_cast<uint8_t>(request.header.type);
+
+    // Length in network byte order (2 bytes)
+    uint16_t netLength = protocol::hostToNetwork16(static_cast<uint16_t>(PACKET_SIZE));
+    std::memcpy(data.data() + offset, &netLength, sizeof(uint16_t));
+    offset += sizeof(uint16_t);
+
+    // Player name (32 bytes)
+    std::memcpy(data.data() + offset, request.playerName, 32);
+
     return SendMessage(data);
 }
 
 bool NetworkManager::SendInput(const protocol::InputMessage& input) {
-    auto data = protocol::MessageSerializer::serialize(input);
+    // Manual serialization with correct sizes (15 bytes total)
+    // Header: 1 byte type + 2 bytes length (network byte order)
+    // Body: 4 bytes seq + 4 bytes dirX + 4 bytes dirY
+    constexpr size_t PACKET_SIZE = 15;
+    std::vector<uint8_t> data(PACKET_SIZE);
+    size_t offset = 0;
+
+    // Helper to convert float to network byte order
+    auto floatToNetwork = [](float value) -> float {
+        uint32_t intVal;
+        std::memcpy(&intVal, &value, sizeof(uint32_t));
+        // Swap bytes
+        intVal = ((intVal & 0xFF) << 24) | (((intVal >> 8) & 0xFF) << 16) |
+                 (((intVal >> 16) & 0xFF) << 8) | ((intVal >> 24) & 0xFF);
+        float result;
+        std::memcpy(&result, &intVal, sizeof(float));
+        return result;
+    };
+
+    // Helper to convert uint32 to network byte order
+    auto uint32ToNetwork = [](uint32_t value) -> uint32_t {
+        return ((value & 0xFF) << 24) | (((value >> 8) & 0xFF) << 16) |
+               (((value >> 16) & 0xFF) << 8) | ((value >> 24) & 0xFF);
+    };
+
+    // Type (1 byte)
+    data[offset++] = static_cast<uint8_t>(input.header.type);
+
+    // Length in network byte order (2 bytes)
+    uint16_t netLength = protocol::hostToNetwork16(static_cast<uint16_t>(PACKET_SIZE));
+    std::memcpy(data.data() + offset, &netLength, sizeof(uint16_t));
+    offset += sizeof(uint16_t);
+
+    // Sequence number in network byte order (4 bytes)
+    uint32_t netSeq = uint32ToNetwork(input.sequenceNumber);
+    std::memcpy(data.data() + offset, &netSeq, sizeof(uint32_t));
+    offset += sizeof(uint32_t);
+
+    // Direction in network byte order (8 bytes)
+    float netDirX = floatToNetwork(input.directionX);
+    float netDirY = floatToNetwork(input.directionY);
+    std::memcpy(data.data() + offset, &netDirX, sizeof(float));
+    offset += sizeof(float);
+    std::memcpy(data.data() + offset, &netDirY, sizeof(float));
+
     return SendMessage(data);
 }
 
@@ -434,11 +490,13 @@ void NetworkManager::OnConnectComplete(bool success, const std::string& message)
         m_connectionState = ConnectionState::Error;
         m_pImpl->CloseSocket();
     }
-    
-    if (m_connectionCallback) {
-        m_connectionCallback(success, message);
+
+    // Call the async connect callback (NOT m_connectionCallback which is for user's join callback)
+    if (m_asyncConnectCallback) {
+        m_asyncConnectCallback(success, message);
+        m_asyncConnectCallback = nullptr; // Clear after use
     }
-    
+
     if (!success && m_errorCallback) {
         m_errorCallback(NetworkError::ConnectionFailed, message);
     }
@@ -468,10 +526,10 @@ void NetworkManager::StartReceiveLoop() {
             break;
         }
         
-        // Try to receive header
+        // Try to receive protocol header (3 bytes: 1 type + 2 length)
         char headerBuffer[MESSAGE_HEADER_SIZE];
         int received = recv(m_pImpl->socket, headerBuffer, MESSAGE_HEADER_SIZE, 0);
-        
+
         if (received <= 0) {
             // Connection lost or error
             if (received == 0) {
@@ -488,50 +546,71 @@ void NetworkManager::StartReceiveLoop() {
             }
             break;
         }
-        
+
         if (received != MESSAGE_HEADER_SIZE) {
             LogWarning("Incomplete header received: " + std::to_string(received) + " bytes", LogCategory::PROTOCOL);
             continue;
         }
-        
-        // Parse message length (little-endian)
-        uint32_t messageLength = 
-            static_cast<uint32_t>(static_cast<uint8_t>(headerBuffer[0])) |
-            (static_cast<uint32_t>(static_cast<uint8_t>(headerBuffer[1])) << 8) |
-            (static_cast<uint32_t>(static_cast<uint8_t>(headerBuffer[2])) << 16) |
-            (static_cast<uint32_t>(static_cast<uint8_t>(headerBuffer[3])) << 24);
-        
+
+        // Parse ProtocolHeader: 1 byte type + 2 bytes length (network byte order)
+        uint8_t messageType = static_cast<uint8_t>(headerBuffer[0]);
+        uint16_t rawLength;
+        std::memcpy(&rawLength, headerBuffer + 1, sizeof(uint16_t));
+        uint16_t messageLength = protocol::networkToHost16(rawLength);
+
+        LogInfo("Received header: type=" + std::to_string(messageType) +
+                " length=" + std::to_string(messageLength), LogCategory::PROTOCOL);
+
         // Validate message length
         if (!ValidatePacketSize(messageLength)) {
-            LogError(NetworkError::InvalidMessageSize, 
-                    "Invalid message length: " + std::to_string(messageLength), 
+            LogError(NetworkError::InvalidMessageSize,
+                    "Invalid message length: " + std::to_string(messageLength),
                     LogCategory::VALIDATION);
             if (m_errorCallback) {
                 m_errorCallback(NetworkError::InvalidMessageSize, "Invalid packet size");
             }
             continue; // Skip this message but don't disconnect
         }
-        
-        if (messageLength > 0) {
-            // Receive message body
+
+        if (messageLength > MESSAGE_HEADER_SIZE) {
+            // Receive remaining message body (messageLength includes header)
+            size_t bodySize = messageLength - MESSAGE_HEADER_SIZE;
             std::vector<uint8_t> messageBuffer(messageLength);
-            int bodyReceived = recv(m_pImpl->socket, reinterpret_cast<char*>(messageBuffer.data()), 
-                                  static_cast<int>(messageLength), 0);
-            
-            if (bodyReceived != static_cast<int>(messageLength)) {
-                LogWarning("Incomplete message body received: " + std::to_string(bodyReceived) + 
-                          " of " + std::to_string(messageLength) + " bytes", LogCategory::PROTOCOL);
+
+            // Copy header to message buffer
+            std::memcpy(messageBuffer.data(), headerBuffer, MESSAGE_HEADER_SIZE);
+
+            // Receive body - loop until all bytes received (TCP fragmentation handling)
+            size_t totalBodyReceived = 0;
+            while (totalBodyReceived < bodySize && !m_shouldStop) {
+                int chunkReceived = recv(m_pImpl->socket,
+                                        reinterpret_cast<char*>(messageBuffer.data() + MESSAGE_HEADER_SIZE + totalBodyReceived),
+                                        static_cast<int>(bodySize - totalBodyReceived), 0);
+
+                if (chunkReceived <= 0) {
+                    // Connection lost or error
+                    LogWarning("Connection lost while receiving message body", LogCategory::PROTOCOL);
+                    break;
+                }
+                totalBodyReceived += chunkReceived;
+            }
+
+            if (totalBodyReceived != bodySize) {
+                LogWarning("Incomplete message body received: " + std::to_string(totalBodyReceived) +
+                          " of " + std::to_string(bodySize) + " bytes", LogCategory::PROTOCOL);
                 continue;
             }
-            
-            m_bytesReceived += bodyReceived;
+
+            int bodyReceived = static_cast<int>(totalBodyReceived);
+
+            m_bytesReceived += MESSAGE_HEADER_SIZE + bodyReceived;
             m_messagesReceived++;
             UpdateLastMessageTime();
-            
+
             // Validate message before processing
             if (ValidateMessage(messageBuffer)) {
                 ProcessReceivedMessage(messageBuffer);
-                
+
                 if (m_messageCallback) {
                     m_messageCallback(messageBuffer);
                 }
@@ -608,10 +687,9 @@ bool NetworkManager::ValidatePacketSize(size_t size) const {
 
 bool NetworkManager::ValidateEntityData(const protocol::EntityData& entity) const {
     if (!entity.isValid()) {
-        LogWarning("Invalid entity data - ID: " + std::to_string(entity.id) + 
+        LogWarning("Invalid entity data - ID: " + std::to_string(entity.id) +
                   ", pos: (" + std::to_string(entity.x) + ", " + std::to_string(entity.y) + ")" +
-                  ", radius: " + std::to_string(entity.radius) + 
-                  ", mass: " + std::to_string(entity.mass), LogCategory::VALIDATION);
+                  ", radius: " + std::to_string(entity.radius), LogCategory::VALIDATION);
         return false;
     }
     return true;
@@ -662,45 +740,64 @@ void NetworkManager::ProcessReceivedMessage(const std::vector<uint8_t>& messageD
 }
 
 void NetworkManager::HandleJoinAccept(const std::vector<uint8_t>& data) {
-    protocol::JoinAccept joinAccept;
-    
-    if (!protocol::MessageSerializer::deserialize(data, joinAccept)) {
-        LogError(NetworkError::MalformedPacket, 
-                "Failed to deserialize JoinAccept message", 
+    // JoinAccept format: header(3) + playerId(4) + worldWidth(2) + worldHeight(2) = 11 bytes
+    if (data.size() != 11) {
+        LogError(NetworkError::MalformedPacket,
+                "JoinAccept size mismatch: expected 11, got " + std::to_string(data.size()),
                 LogCategory::PROTOCOL);
         if (m_errorCallback) {
-            m_errorCallback(NetworkError::MalformedPacket, "Failed to deserialize JoinAccept message");
+            m_errorCallback(NetworkError::MalformedPacket, "Invalid JoinAccept size");
         }
         return;
     }
-    
+
+    protocol::JoinAccept joinAccept;
+
+    // Parse header (network byte order)
+    joinAccept.header.type = static_cast<protocol::MessageType>(data[0]);
+    uint16_t rawLength;
+    std::memcpy(&rawLength, data.data() + 1, sizeof(uint16_t));
+    joinAccept.header.length = protocol::networkToHost16(rawLength);
+
+    // Parse playerId (network byte order)
+    uint32_t rawPlayerId;
+    std::memcpy(&rawPlayerId, data.data() + 3, sizeof(uint32_t));
+    // Server uses hostToNetwork32, so we need networkToHost32
+    joinAccept.playerId = ((rawPlayerId & 0xFF) << 24) |
+                          (((rawPlayerId >> 8) & 0xFF) << 16) |
+                          (((rawPlayerId >> 16) & 0xFF) << 8) |
+                          ((rawPlayerId >> 24) & 0xFF);
+
+    // Parse worldWidth/Height (network byte order)
+    uint16_t rawWidth, rawHeight;
+    std::memcpy(&rawWidth, data.data() + 7, sizeof(uint16_t));
+    std::memcpy(&rawHeight, data.data() + 9, sizeof(uint16_t));
+    joinAccept.worldWidth = protocol::networkToHost16(rawWidth);
+    joinAccept.worldHeight = protocol::networkToHost16(rawHeight);
+
     if (!joinAccept.isValid()) {
-        LogError(NetworkError::ValidationFailed, 
-                "JoinAccept message validation failed - Player ID: " + std::to_string(joinAccept.playerId) +
-                ", World bounds: (" + std::to_string(joinAccept.worldMinX) + ", " + 
-                std::to_string(joinAccept.worldMinY) + ") to (" + 
-                std::to_string(joinAccept.worldMaxX) + ", " + std::to_string(joinAccept.worldMaxY) + ")", 
+        LogError(NetworkError::ValidationFailed,
+                "JoinAccept validation failed - Player ID: " + std::to_string(joinAccept.playerId) +
+                ", World: " + std::to_string(joinAccept.worldWidth) + "x" + std::to_string(joinAccept.worldHeight),
                 LogCategory::VALIDATION);
         if (m_errorCallback) {
             m_errorCallback(NetworkError::ValidationFailed, "Invalid JoinAccept message");
         }
         return;
     }
-    
+
     // Store player ID
     m_playerId = joinAccept.playerId;
-    
+
     LogInfo("Successfully joined game - Player ID: " + std::to_string(m_playerId) +
-            ", World: (" + std::to_string(joinAccept.worldMinX) + ", " + 
-            std::to_string(joinAccept.worldMinY) + ") to (" + 
-            std::to_string(joinAccept.worldMaxX) + ", " + std::to_string(joinAccept.worldMaxY) + ")", 
+            ", World: " + std::to_string(joinAccept.worldWidth) + "x" + std::to_string(joinAccept.worldHeight),
             LogCategory::CONNECTION);
-    
+
     // Call join accept callback
     if (m_joinAcceptCallback) {
         m_joinAcceptCallback(joinAccept);
     }
-    
+
     // Call connection callback to indicate successful join
     if (m_connectionCallback) {
         m_connectionCallback(true, "Successfully joined game");
@@ -709,23 +806,150 @@ void NetworkManager::HandleJoinAccept(const std::vector<uint8_t>& data) {
 }
 
 void NetworkManager::HandleSnapshotDelta(const std::vector<uint8_t>& data) {
-    protocol::SnapshotDelta snapshot;
-    
-    if (protocol::MessageSerializer::deserialize(data, snapshot)) {
-        if (snapshot.isValid()) {
-            // Call snapshot delta callback
-            if (m_snapshotDeltaCallback) {
-                m_snapshotDeltaCallback(snapshot);
-            }
-        } else {
-            if (m_errorCallback) {
-                m_errorCallback(NetworkError::InvalidMessage, "Invalid SnapshotDelta message");
-            }
-        }
-    } else {
+    // Server sends: ProtocolHeader(3) + uint32_t serverTick(4) + EntityData(17) + counts(6) = 30 bytes minimum
+    // EntityData on server: id(4) + type(1) + x(4) + y(4) + radius(4) = 17 bytes (no mass field)
+    // All multi-byte fields are in NETWORK byte order (big-endian)
+    constexpr size_t SERVER_ENTITY_SIZE = 17;  // Server's EntityData size (without mass)
+    constexpr size_t SERVER_SNAPSHOT_MIN_SIZE = 3 + 4 + SERVER_ENTITY_SIZE + 6;  // 30 bytes
+
+    if (data.size() < SERVER_SNAPSHOT_MIN_SIZE) {
+        LogWarning("SnapshotDelta too small: " + std::to_string(data.size()) + " bytes (min " +
+                   std::to_string(SERVER_SNAPSHOT_MIN_SIZE) + ")", LogCategory::PROTOCOL);
         if (m_errorCallback) {
-            m_errorCallback(NetworkError::InvalidMessage, "Failed to deserialize SnapshotDelta message");
+            m_errorCallback(NetworkError::InvalidMessage, "SnapshotDelta message too small");
         }
+        return;
+    }
+
+    // Helper lambda to convert 32-bit from network to host order
+    auto networkToHost32 = [](uint32_t value) -> uint32_t {
+        return ((value & 0xFF) << 24) |
+               (((value >> 8) & 0xFF) << 16) |
+               (((value >> 16) & 0xFF) << 8) |
+               ((value >> 24) & 0xFF);
+    };
+
+    // Helper lambda to convert float from network to host order
+    auto networkToHostFloat = [&networkToHost32](float value) -> float {
+        uint32_t intVal;
+        std::memcpy(&intVal, &value, sizeof(uint32_t));
+        intVal = networkToHost32(intVal);
+        float result;
+        std::memcpy(&result, &intVal, sizeof(float));
+        return result;
+    };
+
+    // Helper to deserialize EntityData (17 bytes)
+    auto deserializeEntity = [&](size_t& off) -> protocol::EntityData {
+        protocol::EntityData entity;
+        uint32_t entId;
+        std::memcpy(&entId, data.data() + off, sizeof(uint32_t));
+        entity.id = networkToHost32(entId);
+        off += sizeof(uint32_t);
+
+        entity.type = static_cast<protocol::EntityType>(data[off]);
+        off += 1;
+
+        float nx, ny, nr;
+        std::memcpy(&nx, data.data() + off, sizeof(float));
+        entity.x = networkToHostFloat(nx);
+        off += sizeof(float);
+
+        std::memcpy(&ny, data.data() + off, sizeof(float));
+        entity.y = networkToHostFloat(ny);
+        off += sizeof(float);
+
+        std::memcpy(&nr, data.data() + off, sizeof(float));
+        entity.radius = networkToHostFloat(nr);
+        off += sizeof(float);
+
+        return entity;
+    };
+
+    protocol::SnapshotDelta snapshot;
+    size_t offset = 0;
+
+    // Parse header: type(1) + length(2) = 3 bytes
+    snapshot.header.type = static_cast<protocol::MessageType>(data[offset]);
+    offset += 1;
+
+    uint16_t rawLen;
+    std::memcpy(&rawLen, data.data() + offset, sizeof(uint16_t));
+    snapshot.header.length = protocol::networkToHost16(rawLen);
+    offset += 2;
+
+    // Parse serverTick (uint32_t on server) - NETWORK BYTE ORDER
+    uint32_t serverTick32;
+    std::memcpy(&serverTick32, data.data() + offset, sizeof(uint32_t));
+    snapshot.serverTick = networkToHost32(serverTick32);
+    offset += sizeof(uint32_t);
+
+    // Parse player state (EntityData: 17 bytes)
+    snapshot.playerState = deserializeEntity(offset);
+
+    // Parse counts - NETWORK BYTE ORDER
+    uint16_t addedCount, removedCount, updatedCount;
+    std::memcpy(&addedCount, data.data() + offset, sizeof(uint16_t));
+    addedCount = protocol::networkToHost16(addedCount);
+    offset += sizeof(uint16_t);
+
+    std::memcpy(&removedCount, data.data() + offset, sizeof(uint16_t));
+    removedCount = protocol::networkToHost16(removedCount);
+    offset += sizeof(uint16_t);
+
+    std::memcpy(&updatedCount, data.data() + offset, sizeof(uint16_t));
+    updatedCount = protocol::networkToHost16(updatedCount);
+    offset += sizeof(uint16_t);
+
+    // Calculate expected size
+    size_t expectedSize = SERVER_SNAPSHOT_MIN_SIZE +
+                          addedCount * SERVER_ENTITY_SIZE +
+                          removedCount * sizeof(uint32_t) +
+                          updatedCount * SERVER_ENTITY_SIZE;
+
+    if (data.size() < expectedSize) {
+        LogWarning("SnapshotDelta incomplete: " + std::to_string(data.size()) + " bytes, expected " +
+                   std::to_string(expectedSize), LogCategory::PROTOCOL);
+        return;
+    }
+
+    // Parse added entities
+    snapshot.added.resize(addedCount);
+    for (uint16_t i = 0; i < addedCount; ++i) {
+        snapshot.added[i] = deserializeEntity(offset);
+    }
+
+    // Parse removed entity IDs
+    snapshot.removed.resize(removedCount);
+    for (uint16_t i = 0; i < removedCount; ++i) {
+        uint32_t remId;
+        std::memcpy(&remId, data.data() + offset, sizeof(uint32_t));
+        snapshot.removed[i] = networkToHost32(remId);
+        offset += sizeof(uint32_t);
+    }
+
+    // Parse updated entities
+    snapshot.updated.resize(updatedCount);
+    for (uint16_t i = 0; i < updatedCount; ++i) {
+        snapshot.updated[i] = deserializeEntity(offset);
+    }
+
+    // Set counts to match vectors for isValid()
+    snapshot.addedCount = static_cast<uint16_t>(snapshot.added.size());
+    snapshot.removedCount = static_cast<uint16_t>(snapshot.removed.size());
+    snapshot.updatedCount = static_cast<uint16_t>(snapshot.updated.size());
+
+    LogInfo("Parsed SnapshotDelta: tick=" + std::to_string(snapshot.serverTick) +
+            " id=" + std::to_string(snapshot.playerState.id) +
+            " pos=(" + std::to_string(snapshot.playerState.x) + "," + std::to_string(snapshot.playerState.y) + ")" +
+            " radius=" + std::to_string(snapshot.playerState.radius) +
+            " added=" + std::to_string(addedCount) +
+            " removed=" + std::to_string(removedCount) +
+            " updated=" + std::to_string(updatedCount), LogCategory::PROTOCOL);
+
+    // Call snapshot delta callback
+    if (m_snapshotDeltaCallback) {
+        m_snapshotDeltaCallback(snapshot);
     }
 }
 

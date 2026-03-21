@@ -9,8 +9,8 @@
 #pragma once
 
 #include "protocol_core.hpp"
-#include "../../../include/agar_server/vec2.hpp"
-#include "../../../core/entities/entity.hpp"
+#include "agar_server/vec2.hpp"
+#include "core/entities/entity.hpp"
 #include <cstdint>
 #include <vector>
 #include <cstring>

@@ -1,195 +1,161 @@
-# Agar-lite Server Architecture
+# Agar-dove Architecture
+
+> Last updated: 2026-03-21 — reflects the actual running codebase.
 
 ## Overview
 
-The agar-lite server has been refactored from a monolithic architecture into a modular, dependency-injected system that emphasizes maintainability, testability, and clear separation of concerns.
+Agar-dove is a multiplayer agar.io-style game built with C++20. It consists of:
+
+- **Server** (`server/main.cpp`) — Boost.Asio TCP server with TLS, authentication, health checks, and an inline game state manager.
+- **Client** (`client/`) — SDL2 desktop client with ASIO networking, entity interpolation, and 60 FPS rendering.
+- **Shared** (`shared/`) — Canonical type definitions and wire protocol used by both.
+
+## Type Hierarchy (Single Source of Truth)
+
+```
+shared/types.hpp          ← CANONICAL: Vec2, BoundingBox, EntityType, ClientId
+  ├── shared/protocol.hpp ← Wire protocol structs (JoinRequest, SnapshotDelta, etc.)
+  ├── shared/math.hpp     ← Client math utils (re-exports Vec2 as math::Vec2)
+  ├── include/agar_server/vec2.hpp       ← Shim → shared/types.hpp
+  └── include/agar_server/data_types.hpp ← Server types + re-export from shared/types.hpp
+        └── GameConfig, EntityId, MessageType (interface layer), MessageHeader
+```
+
+**Rule**: Every type that crosses the client/server boundary is defined exactly once in `shared/types.hpp`.
+
+## Directory Structure
+
+```
+agar-dove/
+├── shared/                    # Shared between client & server
+│   ├── types.hpp              # Canonical Vec2, EntityType, BoundingBox, ClientId
+│   ├── protocol.hpp           # Wire protocol (binary message structs)
+│   └── math.hpp               # Client math (lerp, Camera, WorldTransform)
+│
+├── client/                    # SDL2 desktop client
+│   ├── main.cpp               # Thin launcher (~160 lines): args, version, run
+│   ├── game_client.hpp/cpp    # GameClient class: init, game loop, shutdown
+│   ├── render.hpp/cpp         # SDL2 renderer + camera system
+│   ├── net.hpp/cpp            # ASIO networking + protocol deserialization
+│   ├── input.hpp/cpp          # SDL input processing
+│   ├── game-state.hpp/cpp     # Entity cache + interpolation
+│   ├── performance.hpp/cpp    # FPS monitoring, frame limiter
+│   └── error-handling.hpp/cpp # Structured error handling
+│
+├── server/                    # Server executable
+│   └── main.cpp               # Entry point + inline SimpleGameState
+│
+├── src/                       # Server library (modular components)
+│   ├── core/
+│   │   ├── entities/          # Entity, Player, Pellet classes
+│   │   ├── entity_manager.hpp # Entity lifecycle management
+│   │   ├── world/             # WorldManager, WorldState, WorldComponentFactory
+│   │   └── game_tick/         # TickScheduler, EventProcessor, GameStateUpdater
+│   ├── network/
+│   │   ├── server/            # NetworkServer (Boost.Asio TCP)
+│   │   ├── connection/        # ConnectionManager
+│   │   ├── protocol/          # Server protocol handler + validation
+│   │   ├── tls/               # TLS config + context manager
+│   │   └── health_check_server.cpp
+│   ├── spatial/               # Spatial partitioning
+│   │   ├── grid/              # Uniform grid
+│   │   ├── hierarchical/      # Quadtree
+│   │   ├── aoi/               # Area of Interest
+│   │   └── spatial_manager.hpp/cpp
+│   ├── config/                # ServerConfig parsing + validation
+│   └── utils/common/          # Logger, code analyzer
+│
+├── include/agar_server/       # Server public headers (interfaces)
+│   ├── interfaces.hpp         # IWorldManager, INetworkServer, IEntity, IMessage
+│   ├── result.hpp             # Result<T,E> pattern
+│   ├── di_container.hpp       # Dependency injection container
+│   ├── authentication.hpp     # Auth manager
+│   ├── request_validator.hpp  # Input validation + rate limiting
+│   ├── health_check.hpp       # Health check system
+│   └── tls_config.hpp         # TLS configuration
+│
+├── tests/                     # ~100 test files (unit, property-based, integration)
+├── docs/                      # Documentation + ADRs + runbooks
+├── config/                    # YAML/JSON config templates
+├── helm/ + k8s/ + terraform/  # Deployment infrastructure
+└── benchmarks/                # Performance benchmarks
+```
 
 ## Architectural Principles
 
-### 1. Modular Design
-- Each module has a single, well-defined responsibility
-- Clear boundaries between different concerns (network, game logic, configuration)
-- Minimal coupling between modules
+### 1. Single Source of Truth for Types
+All types shared between client and server live in `shared/types.hpp`. Server-specific types are in `include/agar_server/data_types.hpp`. Duplicate definitions have been eliminated.
 
 ### 2. Dependency Injection
-- All components use constructor injection
-- Dependencies are provided through interfaces
-- Enables easy testing and component substitution
+Server components use constructor injection through `DIContainer` (`include/agar_server/di_container.hpp`). Supports singleton, transient, and scoped lifetimes with circular dependency detection.
 
-### 3. Interface Segregation
-- Small, focused interfaces define component contracts
-- Implementation details are hidden behind interfaces
-- Supports the Dependency Inversion Principle
+### 3. Result Pattern for Error Handling
+`Result<T, E>` (`include/agar_server/result.hpp`) is used instead of exceptions for expected error conditions. Supports void specialization, `value_or`, and implicit bool conversion.
 
-### 4. Explicit Error Handling
-- `Result<T, E>` pattern for operations that can fail
-- No exceptions for expected error conditions
-- Clear error propagation and handling
+### 4. Interface Segregation
+Core interfaces (`IWorldManager`, `INetworkServer`, `IEntity`, `IMessage`, `ILogger`) define component contracts. Implementations can be swapped for testing.
 
-## Module Structure
+## Client Architecture
 
-### Core Modules (`src/core/`)
-
-#### World Management (`src/core/world/`)
-Manages the game world state and entity operations.
-
-**Components:**
-- `WorldManager`: Main orchestrator for world operations
-- `WorldState`: Holds world configuration and statistics
-- `EntityManager`: Manages entity lifecycle and operations
-- `SpatialManager`: Provides spatial partitioning for collision detection
-
-**Key Interfaces:**
-- `IWorldManager`: World management operations
-- `IEntityManager`: Entity lifecycle management
-- `ISpatialManager`: Spatial queries and collision detection
-
-#### Game Tick Processing (`src/core/game_tick/`)
-Handles the game's update cycle and input processing.
-
-**Components:**
-- `GameTickOrchestrator`: Coordinates the entire tick process
-- `TickScheduler`: Manages timing and scheduling
-- `EventProcessor`: Processes player inputs and validates them
-- `GameStateUpdater`: Updates game state based on processed events
-
-**Key Interfaces:**
-- `IGameTick`: Main game tick interface
-- `IEventProcessor`: Input processing and validation
-- `IGameStateUpdater`: Game state updates
-
-### Network Layer (`src/network/`)
-
-#### Server Management (`src/network/server/`)
-Handles network connections and communication.
-
-**Components:**
-- `NetworkServer`: Main TCP server using Boost.Asio
-- `ConnectionManager`: Manages individual client connections
-- `ProtocolHandler`: Handles message serialization/deserialization
-
-#### Protocol Definitions (`src/network/protocol/`)
-Defines the communication protocol between client and server.
-
-**Components:**
-- `protocol_core.hpp`: Core protocol utilities
-- `messaging_protocol.hpp`: Message serialization
-- `authentication_protocol.hpp`: Authentication messages
-- `game_state_protocol.hpp`: Game state messages
-
-### Configuration Management (`src/config/`)
-Handles server configuration parsing, validation, and access.
-
-**Components:**
-- `ConfigParser`: Parses configuration from files and command line
-- `ConfigValidator`: Validates configuration parameters
-- `ConfigStorage`: Provides thread-safe configuration access
-
-### Utility Modules (`src/utils/`)
-Common utilities and helper functions.
-
-**Components:**
-- `CodeAnalyzer`: Code analysis tools for refactoring
-- `Logger`: Logging utilities
-- `RefactoringOrchestrator`: Coordinates refactoring operations
-
-## Dependency Injection Framework
-
-### Container (`include/agar_server/di_container.hpp`)
-A lightweight dependency injection container that supports:
-- Interface registration and resolution
-- Singleton and transient lifetimes
-- Constructor injection
-- Circular dependency detection
-
-### Usage Pattern
-```cpp
-// Registration
-container.register_singleton<IWorldManager, WorldManager>();
-container.register_transient<IEventProcessor, EventProcessor>();
-
-// Resolution
-auto world_manager = container.resolve<IWorldManager>();
+```
+main() → parseArguments → GameClient::Initialize → GameClient::Run → GameClient::Shutdown
+                                  │
+                                  ├── Renderer (SDL2)
+                                  ├── NetworkManager (ASIO TCP)
+                                  ├── InputManager (SDL events)
+                                  ├── GameStateManager (entity cache + interpolation)
+                                  ├── PerformanceMonitor
+                                  └── FrameRateLimiter (60 FPS target)
 ```
 
-## Error Handling
+The game loop runs at 60 FPS: `UpdateTiming → ProcessEvents → Update → Render → LimitFrameRate`.
 
-### Result Pattern (`include/agar_server/result.hpp`)
-All operations that can fail return a `Result<T, E>` type:
+## Server Architecture
 
-```cpp
-Result<Player, std::string> add_player(const std::string& name) {
-    if (name.empty()) {
-        return Err("Player name cannot be empty");
-    }
-    return Ok(Player{name});
-}
+```
+main() → parseConfig → NetworkServer::start → gameLoopThread → signalHandler → shutdown
+                              │
+                              ├── ConnectionManager (per-client TCP)
+                              ├── ProtocolHandler (binary serialization)
+                              ├── AuthenticationManager
+                              ├── RequestValidator (rate limiting, anti-cheat)
+                              ├── HealthCheckServer (HTTP /health endpoint)
+                              ├── TlsContextManager (optional TLS)
+                              └── SimpleGameState (inline game logic)
 ```
 
-### Error Categories
-- **Configuration Errors**: Invalid configuration parameters
-- **Network Errors**: Connection and protocol issues
-- **Game Logic Errors**: Invalid game state operations
-- **Resource Errors**: Memory or file system issues
+The server game loop runs at 20 Hz. Each tick: move players → check collisions → build per-player snapshot deltas → send via TCP.
+
+### Known Limitation: Modular Core Not Yet Integrated
+
+The modular components in `src/core/` (WorldManager, EntityManager, SpatialManager, GameTick) are **not currently used** by the running server. The server's `main.cpp` contains an inline `SimpleGameState` class (~300 lines) that handles all game logic directly.
+
+The CMakeLists.txt excludes these modules with the comment: *"Core components excluded due to interface integration issues."*
+
+**Status**: The modular architecture exists and is tested, but the interface signatures between `IWorldManager` and `WorldManager` need alignment before integration.
+
+## Wire Protocol
+
+Binary TCP protocol with 3-byte header (type + length). Four message types:
+
+| Type | Direction | Description |
+|------|-----------|-------------|
+| `JoinRequest` (1) | Client → Server | Player name (32 bytes) |
+| `JoinAccept` (2)  | Server → Client | Player ID + world dimensions |
+| `Input` (3)       | Client → Server | Sequence + normalized direction |
+| `SnapshotDelta` (4) | Server → Client | Player state + added/removed/updated entities |
+
+All multi-byte values use network byte order. See `shared/protocol.hpp` for full struct definitions.
 
 ## Testing Strategy
 
-### Unit Tests (`tests/unit/`)
-- Test individual components in isolation
-- Use dependency injection for mocking
-- Focus on specific examples and edge cases
+- **Property-based tests** (`tests/property_test_*.cpp`): 100+ iterations per property, covering spatial grid, collision, world boundaries, protocol validation, etc.
+- **Unit tests** (`tests/test_*.cpp`): Component isolation with DI mocking.
+- **Integration tests**: End-to-end network + game logic validation.
+- **Validation scripts** (`tests/validate_*.py`): Architectural compliance checks.
 
-### Property-Based Tests (`tests/property_test_*.cpp`)
-- Test universal properties across randomized inputs
-- Validate correctness properties defined in the design
-- Minimum 100 iterations per property
+## Performance
 
-### Integration Tests
-- Test component interactions
-- Validate end-to-end functionality
-- Ensure refactoring preserves behavior
-
-## Performance Considerations
-
-### Spatial Partitioning
-- Uniform grid for O(1) entity insertion/removal
-- Efficient area queries for collision detection
-- Configurable cell size based on entity density
-
-### Memory Management
-- Minimal runtime allocations during gameplay
-- Object pooling for frequently created/destroyed objects
-- RAII for automatic resource cleanup
-
-### Network Optimization
-- Area of Interest (AOI) system reduces network traffic
-- Delta updates send only changed entities
-- Binary protocol for efficient serialization
-
-## Migration Strategy
-
-The refactoring was performed incrementally:
-
-1. **Infrastructure Setup**: Created module structure and DI framework
-2. **Interface Definition**: Defined core interfaces and contracts
-3. **Component Extraction**: Split monolithic files into focused modules
-4. **Dependency Injection**: Wired components through DI container
-5. **Testing**: Added comprehensive unit and property-based tests
-6. **Validation**: Ensured functionality preservation throughout
-
-## Future Considerations
-
-### Scalability
-- Consider horizontal scaling with multiple server instances
-- Implement load balancing for high player counts
-- Add metrics and monitoring for performance tracking
-
-### Extensibility
-- Plugin system for game rules and mechanics
-- Configuration-driven feature toggles
-- Hot-reloading of game logic components
-
-### Reliability
-- Add circuit breakers for external dependencies
-- Implement graceful degradation under load
-- Add comprehensive logging and observability
+- **Client**: 60 FPS target with frame skipping under load, entity culling, memory monitoring (512 MB limit).
+- **Server**: 20 Hz tick rate, spatial partitioning (uniform grid + quadtree), Area of Interest delta compression.
+- **Network**: Binary protocol, per-player snapshot deltas, configurable rate limiting.

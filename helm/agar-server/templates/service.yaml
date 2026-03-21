@@ -1,0 +1,95 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agar-server.fullname" . }}
+  labels:
+    {{- include "agar-server.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.ports.game.port }}
+      targetPort: {{ .Values.service.ports.game.targetPort }}
+      protocol: {{ .Values.service.ports.game.protocol }}
+      name: game-port
+    - port: {{ .Values.service.ports.metrics.port }}
+      targetPort: {{ .Values.service.ports.metrics.targetPort }}
+      protocol: {{ .Values.service.ports.metrics.protocol }}
+      name: metrics
+  selector:
+    {{- include "agar-server.selectorLabels" . | nindent 4 }}
+
+---
+{{- if ne .Values.deployment.strategy "RollingUpdate" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agar-server.fullname" . }}-headless
+  labels:
+    {{- include "agar-server.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  ports:
+    - port: {{ .Values.service.ports.game.port }}
+      targetPort: {{ .Values.service.ports.game.targetPort }}
+      protocol: {{ .Values.service.ports.game.protocol }}
+      name: game-port
+    - port: {{ .Values.service.ports.metrics.port }}
+      targetPort: {{ .Values.service.ports.metrics.targetPort }}
+      protocol: {{ .Values.service.ports.metrics.protocol }}
+      name: metrics
+  selector:
+    {{- include "agar-server.selectorLabels" . | nindent 4 }}
+{{- end }}
+
+---
+{{- if eq .Values.deployment.strategy "BlueGreen" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agar-server.fullname" . }}-preview
+  labels:
+    {{- include "agar-server.labels" . | nindent 4 }}
+    service-type: preview
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.ports.game.port }}
+      targetPort: {{ .Values.service.ports.game.targetPort }}
+      protocol: {{ .Values.service.ports.game.protocol }}
+      name: game-port
+    - port: {{ .Values.service.ports.metrics.port }}
+      targetPort: {{ .Values.service.ports.metrics.targetPort }}
+      protocol: {{ .Values.service.ports.metrics.protocol }}
+      name: metrics
+  selector:
+    {{- include "agar-server.selectorLabels" . | nindent 4 }}
+{{- end }}
+
+---
+{{- if eq .Values.deployment.strategy "Canary" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "agar-server.fullname" . }}-canary
+  labels:
+    {{- include "agar-server.labels" . | nindent 4 }}
+    service-type: canary
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.ports.game.port }}
+      targetPort: {{ .Values.service.ports.game.targetPort }}
+      protocol: {{ .Values.service.ports.game.protocol }}
+      name: game-port
+    - port: {{ .Values.service.ports.metrics.port }}
+      targetPort: {{ .Values.service.ports.metrics.targetPort }}
+      protocol: {{ .Values.service.ports.metrics.protocol }}
+      name: metrics
+  selector:
+    {{- include "agar-server.selectorLabels" . | nindent 4 }}
+{{- end }}

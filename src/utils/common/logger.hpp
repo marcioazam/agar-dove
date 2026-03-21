@@ -13,7 +13,7 @@
 
 #pragma once
 
-#include "../../include/agar_server/interfaces.hpp"
+#include "agar_server/interfaces.hpp"
 #include <iostream>
 #include <fstream>
 #include <chrono>

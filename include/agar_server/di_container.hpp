@@ -1,6 +1,38 @@
 /**
  * @file di_container.hpp
- * @brief Enhanced dependency injection container for component management
+ * @brief Lightweight dependency injection container with lifetime management.
+ *
+ * Manages component registration, resolution, and lifetime (singleton, transient,
+ * scoped). Uses type-erased factories with Result<T,E> error handling and
+ * automatic circular dependency detection.
+ *
+ * Thread-safe: all public methods are guarded by a mutex.
+ *
+ * Usage:
+ * @code
+ *   DIContainer container;
+ *
+ *   // Register interface → implementation (singleton by default)
+ *   container.register_type<IWorldManager, WorldManager>();
+ *
+ *   // Register with custom factory
+ *   container.register_factory<INetworkServer>([&]() {
+ *       return Result<std::shared_ptr<INetworkServer>, DIError>::success(
+ *           std::make_shared<NetworkServer>(io_context, config));
+ *   });
+ *
+ *   // Resolve (returns Result)
+ *   auto result = container.resolve<IWorldManager>();
+ *   if (result.is_ok()) {
+ *       auto world = result.value();
+ *   }
+ *
+ *   // Or throw on failure
+ *   auto world = container.resolve_or_throw<IWorldManager>();
+ * @endcode
+ *
+ * @see interfaces.hpp — interfaces registered in the container
+ * @see result.hpp     — Result<T,E> used for error reporting
  */
 
 #pragma once

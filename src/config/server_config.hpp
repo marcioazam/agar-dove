@@ -119,6 +119,21 @@ struct ServerConfig {
         uint16_t adminPort = 8081;                 // Admin API port
         bool enableHotReload = false;              // Enable hot configuration reload
     } development;
+
+    // Database configuration (for persistence and state management)
+    struct Database {
+        bool enabled = false;                      // Enable database persistence
+        std::string host = "localhost";            // Database host
+        uint16_t port = 5432;                      // Database port (default PostgreSQL)
+        std::string database = "agar_game";        // Database name
+        std::string username = "";                 // Database username
+        std::string password = "";                 // Password (prefer Vault/secrets manager)
+        std::string sslMode = "require";           // SSL mode: disable, require, verify-full
+        uint32_t maxConnections = 10;              // Connection pool max connections
+        uint32_t connectionTimeout = 30;           // Connection timeout in seconds
+        uint32_t idleTimeout = 300;                // Idle connection timeout in seconds
+        bool enablePooling = true;                 // Enable connection pooling
+    } database;
     
     /**
      * @brief Load default configuration values
@@ -316,6 +331,13 @@ namespace ConfigValidation {
      * @return Validation error message or empty string if valid
      */
     std::string validatePerformance(const ServerConfig::Performance& config);
+
+    /**
+     * @brief Validate database configuration
+     * @param config Database configuration to validate
+     * @return Validation error message or empty string if valid
+     */
+    std::string validateDatabase(const ServerConfig::Database& config);
 }
 
 } // namespace agar

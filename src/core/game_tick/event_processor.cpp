@@ -4,7 +4,7 @@
  */
 
 #include "event_processor.hpp"
-#include "../../shared/math.hpp"
+#include "shared/math.hpp"
 #include <algorithm>
 #include <iostream>
 

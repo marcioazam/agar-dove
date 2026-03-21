@@ -1,0 +1,125 @@
+# Elasticsearch Helm Values for Agar-lite Production
+# Chart: elastic/elasticsearch (https://github.com/elastic/helm-charts)
+# Version: 8.x
+
+# Cluster configuration
+clusterName: "agar-lite-logs"
+nodeGroup: "master"
+
+# Replicas for high availability
+replicas: 3
+minimumMasterNodes: 2
+
+# Resource allocation
+resources:
+  requests:
+    cpu: "1000m"
+    memory: "2Gi"
+  limits:
+    cpu: "2000m"
+    memory: "4Gi"
+
+# JVM heap settings (should be ~50% of memory limit)
+esJavaOpts: "-Xmx2g -Xms2g"
+
+# Persistence
+persistence:
+  enabled: true
+  labels:
+    enabled: false
+  accessModes:
+    - ReadWriteOnce
+  size: 100Gi
+  storageClass: "fast-ssd"
+
+# Security settings
+protocol: https
+esConfig:
+  elasticsearch.yml: |
+    xpack.security.enabled: true
+    xpack.security.transport.ssl.enabled: true
+    xpack.security.transport.ssl.verification_mode: certificate
+    xpack.security.transport.ssl.keystore.path: /usr/share/elasticsearch/config/certs/elastic-certificates.p12
+    xpack.security.transport.ssl.truststore.path: /usr/share/elasticsearch/config/certs/elastic-certificates.p12
+    xpack.security.http.ssl.enabled: true
+    xpack.security.http.ssl.truststore.path: /usr/share/elasticsearch/config/certs/elastic-certificates.p12
+    xpack.security.http.ssl.keystore.path: /usr/share/elasticsearch/config/certs/elastic-certificates.p12
+    cluster.routing.allocation.disk.threshold_enabled: true
+    cluster.routing.allocation.disk.watermark.low: 85%
+    cluster.routing.allocation.disk.watermark.high: 90%
+    cluster.routing.allocation.disk.watermark.flood_stage: 95%
+
+# Network policy
+networkPolicy:
+  enabled: true
+
+# Pod disruption budget
+podDisruptionBudget:
+  minAvailable: 2
+
+# Anti-affinity for high availability
+antiAffinity: "hard"
+
+# Node selectors and tolerations
+nodeSelector:
+  node-role: logging
+
+tolerations:
+  - key: "logging"
+    operator: "Equal"
+    value: "true"
+    effect: "NoSchedule"
+
+# Index lifecycle management
+lifecycle:
+  enabled: true
+  policy:
+    hot:
+      min_age: "0ms"
+      actions:
+        rollover:
+          max_size: "50GB"
+          max_age: "1d"
+        set_priority:
+          priority: 100
+    warm:
+      min_age: "7d"
+      actions:
+        forcemerge:
+          max_num_segments: 1
+        set_priority:
+          priority: 50
+    cold:
+      min_age: "30d"
+      actions:
+        set_priority:
+          priority: 0
+    delete:
+      min_age: "90d"
+      actions:
+        delete: {}
+
+# Monitoring
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    namespace: monitoring
+    interval: 30s
+
+# Health checks
+healthCheck:
+  enabled: true
+  initialDelaySeconds: 90
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+# Snapshot repository for backups
+snapshotRepository:
+  enabled: true
+  type: "s3"
+  settings:
+    bucket: "agar-lite-elasticsearch-backups"
+    region: "us-east-1"
+    compress: true

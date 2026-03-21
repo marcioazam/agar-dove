@@ -1,85 +1,39 @@
 /**
  * @file data_types.hpp
- * @brief Core data types and structures for the agar server
- * 
- * Defines fundamental data structures used throughout the server,
- * including geometric types, configuration structures, and entity types.
+ * @brief Server-side data types built on top of shared/types.hpp
+ *
+ * Re-exports canonical types (Vec2, BoundingBox, EntityType, ClientId) from
+ * shared/types.hpp and adds server-specific structures:
+ *   - GameConfig: runtime game configuration
+ *   - EntityId: generational entity identifier for safe reuse
+ *   - MessageType: high-level interface message types (NOT protocol wire types)
+ *   - MessageHeader: interface-layer message header with sequence numbers
+ *
+ * @note Wire protocol message types are in shared/protocol.hpp and
+ *       src/network/protocol/protocol.hpp. This file's MessageType enum
+ *       is used only by the IMessage interface layer.
  */
 
 #pragma once
 
-#include "vec2.hpp"
+// Canonical shared types (Vec2, BoundingBox, EntityType, ClientId, collision utils)
+#include "../../shared/types.hpp"
+
 #include <cstdint>
 #include <string>
 #include <chrono>
 
 namespace agar {
 
-/**
- * @brief Axis-aligned bounding box for spatial queries
- */
-struct BoundingBox {
-    Vec2 min;
-    Vec2 max;
-    
-    BoundingBox() = default;
-    BoundingBox(const Vec2& min, const Vec2& max) : min(min), max(max) {}
-    
-    /**
-     * @brief Check if point is inside the bounding box
-     */
-    bool contains(const Vec2& point) const noexcept {
-        return point.x >= min.x && point.x <= max.x &&
-               point.y >= min.y && point.y <= max.y;
-    }
-    
-    /**
-     * @brief Check if this box intersects with another
-     */
-    bool intersects(const BoundingBox& other) const noexcept {
-        return !(other.min.x > max.x || other.max.x < min.x ||
-                 other.min.y > max.y || other.max.y < min.y);
-    }
-    
-    /**
-     * @brief Get the center point of the bounding box
-     */
-    Vec2 center() const noexcept {
-        return Vec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
-    }
-    
-    /**
-     * @brief Get the size (width, height) of the bounding box
-     */
-    Vec2 size() const noexcept {
-        return Vec2(max.x - min.x, max.y - min.y);
-    }
-};
+// Vec2, BoundingBox, EntityType, ClientId are imported via shared/types.hpp
+
+// ServerConfig is defined in server_config.hpp
 
 /**
- * @brief Server network configuration
- */
-struct ServerConfig {
-    std::string host = "localhost";
-    uint16_t port = 8080;
-    size_t max_connections = 100;
-    std::chrono::milliseconds connection_timeout{30000};
-    size_t buffer_size = 4096;
-    bool enable_compression = false;
-    
-    /**
-     * @brief Validate configuration parameters
-     */
-    bool is_valid() const noexcept {
-        return port > 0 && port < 65536 &&
-               max_connections > 0 && max_connections <= 10000 &&
-               connection_timeout.count() > 0 &&
-               buffer_size >= 512 && buffer_size <= 1048576; // 512B to 1MB
-    }
-};
-
-/**
- * @brief Game world configuration
+ * @brief Game world configuration for runtime parameters.
+ *
+ * Used by the IConfigurationManager interface. For the full server
+ * config (network, security, etc.) see ServerConfig in server_config.hpp.
  */
 struct GameConfig {
     float tick_rate = 60.0f;
@@ -87,9 +41,10 @@ struct GameConfig {
     float max_player_speed = 100.0f;
     size_t max_entities = 1000;
     float pellet_spawn_rate = 10.0f; // pellets per second
-    
+
     /**
-     * @brief Validate configuration parameters
+     * @brief Validate configuration parameters.
+     * @return true if all values are within acceptable ranges.
      */
     bool is_valid() const noexcept {
         return tick_rate > 0.0f && tick_rate <= 120.0f &&
@@ -101,78 +56,71 @@ struct GameConfig {
 };
 
 /**
- * @brief Entity type enumeration
- */
-enum class EntityType : uint8_t {
-    PLAYER = 1,
-    PELLET = 2,
-    OBSTACLE = 3
-};
-
-/**
- * @brief Unique entity identifier with generation for safe reuse
+ * @brief Unique entity identifier with generation counter for safe reuse.
+ *
+ * The generation field prevents stale references: when an ID slot is recycled,
+ * the generation is bumped so old handles become invalid.
  */
 struct EntityId {
     uint32_t id;
     uint32_t generation;
-    
+
     EntityId() : id(0), generation(0) {}
     EntityId(uint32_t id, uint32_t generation) : id(id), generation(generation) {}
-    
+
     bool operator==(const EntityId& other) const noexcept {
         return id == other.id && generation == other.generation;
     }
-    
+
     bool operator!=(const EntityId& other) const noexcept {
         return !(*this == other);
     }
-    
+
     bool operator<(const EntityId& other) const noexcept {
         if (id != other.id) return id < other.id;
         return generation < other.generation;
     }
-    
-    /**
-     * @brief Check if this is a valid entity ID
-     */
+
+    /** @brief A valid ID has a non-zero slot. */
     bool is_valid() const noexcept {
         return id != 0;
     }
 };
 
 /**
- * @brief Client connection identifier
- */
-using ClientId = uint32_t;
-
-/**
- * @brief Message type enumeration for network protocol
+ * @brief High-level message types for the IMessage interface layer.
+ *
+ * These are NOT the wire protocol message types (see shared/protocol.hpp).
+ * They represent logical server-side event categories used by the
+ * INetworkServer / IMessage abstraction.
  */
 enum class MessageType : uint8_t {
-    CONNECT = 1,
-    DISCONNECT = 2,
+    CONNECT       = 1,
+    DISCONNECT    = 2,
     PLAYER_UPDATE = 3,
-    WORLD_STATE = 4,
-    GAME_EVENT = 5,
-    PING = 6,
-    PONG = 7
+    WORLD_STATE   = 4,
+    GAME_EVENT    = 5,
+    PING          = 6,
+    PONG          = 7
 };
 
 /**
- * @brief Network message header
+ * @brief Interface-layer message header with sequence numbers.
+ *
+ * Used by IMessage implementations for ordering and acknowledgment.
+ * The wire protocol uses a different, more compact header — see
+ * ProtocolHeader in src/network/protocol/protocol.hpp.
  */
 struct MessageHeader {
     MessageType type;
     uint16_t length;
     uint32_t sequence;
-    
+
     MessageHeader() : type(MessageType::PING), length(0), sequence(0) {}
     MessageHeader(MessageType type, uint16_t length, uint32_t sequence)
         : type(type), length(length), sequence(sequence) {}
-    
-    /**
-     * @brief Validate message header
-     */
+
+    /** @brief Basic validity check. */
     bool is_valid() const noexcept {
         return length > 0 && length <= 65535 &&
                static_cast<uint8_t>(type) >= 1 && static_cast<uint8_t>(type) <= 7;

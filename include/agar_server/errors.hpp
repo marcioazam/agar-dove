@@ -1,6 +1,19 @@
 /**
  * @file errors.hpp
- * @brief Error types and categories for structured error handling
+ * @brief Typed error hierarchy for use with Result<T, E>.
+ *
+ * Provides domain-specific error types that carry category, message,
+ * and context. These can be used as the E parameter in Result<T, E>
+ * for richer error reporting than plain std::string.
+ *
+ * Hierarchy:
+ *   Error (base)
+ *     ├── ConfigError   — parse failures, validation, file access
+ *     ├── NetworkError   — connection, protocol, timeout
+ *     ├── GameError      — entity not found, boundary violation, tick timing
+ *     └── RefactoringError — analysis, transformation, interface breakage
+ *
+ * @see result.hpp — Result<T, E> pattern that consumes these error types
  */
 
 #pragma once

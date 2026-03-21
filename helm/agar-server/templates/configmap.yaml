@@ -1,0 +1,123 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agar-server.fullname" . }}-config
+  labels:
+    {{- include "agar-server.labels" . | nindent 4 }}
+data:
+  server-config.json: |
+    {
+      "server": {
+        "port": {{ .Values.config.server.port }},
+        "metricsPort": {{ .Values.config.server.metricsPort }},
+        "maxConnections": {{ .Values.config.server.maxConnections }},
+        "tickRate": {{ .Values.config.server.tickRate }},
+        "worldSize": {{ .Values.config.server.worldSize }},
+        "maxPlayers": {{ .Values.config.server.maxPlayers }}
+      },
+      "performance": {
+        "arenaSizeMB": {{ .Values.config.performance.arenaSizeMB }},
+        "enableCoroutines": {{ .Values.config.performance.enableCoroutines }},
+        "enableSpatialOptimization": {{ .Values.config.performance.enableSpatialOptimization }},
+        "maxConcurrentConnections": {{ .Values.config.performance.maxConcurrentConnections }}
+      },
+      "security": {
+        "enableTLS": {{ .Values.config.security.enableTLS }},
+        "tlsCertPath": "{{ .Values.config.security.tlsCertPath }}",
+        "tlsKeyPath": "{{ .Values.config.security.tlsKeyPath }}",
+        "enableMTLS": {{ .Values.config.security.enableMTLS }}
+      },
+      "monitoring": {
+        "prometheusEnabled": {{ .Values.monitoring.prometheus.enabled }},
+        "jaegerEnabled": {{ .Values.monitoring.jaeger.enabled }},
+        {{- if .Values.monitoring.jaeger.enabled }}
+        "jaegerEndpoint": "{{ .Values.monitoring.jaeger.endpoint }}",
+        {{- end }}
+        "elkEnabled": {{ .Values.monitoring.elk.enabled }}
+        {{- if .Values.monitoring.elk.enabled }},
+        "logstashEndpoint": "{{ .Values.monitoring.elk.logstashEndpoint }}"
+        {{- end }}
+      }
+    }
+  
+  {{- if .Values.monitoring.grafana.dashboards.enabled }}
+  game-server-dashboard.json: |
+    {
+      "dashboard": {
+        "id": null,
+        "title": "Agar Server Metrics",
+        "tags": ["agar", "game", "server"],
+        "style": "dark",
+        "timezone": "browser",
+        "panels": [
+          {
+            "id": 1,
+            "title": "Active Players",
+            "type": "stat",
+            "targets": [
+              {
+                "expr": "agar_server_active_players",
+                "legendFormat": "Players"
+              }
+            ],
+            "fieldConfig": {
+              "defaults": {
+                "color": {
+                  "mode": "thresholds"
+                },
+                "thresholds": {
+                  "steps": [
+                    {"color": "green", "value": null},
+                    {"color": "yellow", "value": 500},
+                    {"color": "red", "value": 800}
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": 2,
+            "title": "Request Latency",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "histogram_quantile(0.95, agar_server_request_duration_seconds_bucket)",
+                "legendFormat": "95th percentile"
+              },
+              {
+                "expr": "histogram_quantile(0.50, agar_server_request_duration_seconds_bucket)",
+                "legendFormat": "50th percentile"
+              }
+            ]
+          },
+          {
+            "id": 3,
+            "title": "Memory Usage",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "agar_server_memory_usage_bytes",
+                "legendFormat": "Memory Usage"
+              }
+            ]
+          },
+          {
+            "id": 4,
+            "title": "Game Events Rate",
+            "type": "graph",
+            "targets": [
+              {
+                "expr": "rate(agar_server_game_events_total[5m])",
+                "legendFormat": "Events/sec"
+              }
+            ]
+          }
+        ],
+        "time": {
+          "from": "now-1h",
+          "to": "now"
+        },
+        "refresh": "30s"
+      }
+    }
+  {{- end }}

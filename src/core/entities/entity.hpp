@@ -1,16 +1,34 @@
 /**
  * @file entity.hpp
- * @brief Entity base class and derived types for the agar-lite server
- * 
- * This file contains the Entity interface and concrete implementations
- * for Player and Pellet entities, providing the core game object hierarchy.
+ * @brief Concrete entity hierarchy: Entity (abstract), Player, Pellet.
+ *
+ * Provides the server-side game object model used by WorldManager,
+ * EntityManager, and SpatialManager. Each entity has an ID, position,
+ * radius, and type.
+ *
+ * Class hierarchy:
+ *   Entity (abstract)
+ *     ├── Player — client-controlled, has mass/velocity/input tracking
+ *     └── Pellet — stationary consumable with fixed radius/mass
+ *
+ * Types used here (Vec2, EntityType, collision utils) come from
+ * shared/types.hpp via the include chain.
+ *
+ * @note This is the SERVER entity model. The client has its own lightweight
+ *       Entity struct in client/game-state.hpp for rendering/interpolation.
+ *       The interface-layer IEntity in interfaces.hpp uses generational
+ *       EntityId — this class uses plain uint32_t for simplicity.
+ *
+ * @see shared/types.hpp       — Vec2, EntityType, circleCollision, etc.
+ * @see agar_server/math_utils.hpp — calculateRadiusFromMass, calculateSpeedFromMass
+ * @see agar_server/interfaces.hpp — IEntity (abstract interface layer)
  */
 
 #pragma once
 
-#include "agar_server/vec2.hpp"
-#include "agar_server/math_utils.hpp"
-#include "agar_server/data_types.hpp"
+#include "agar_server/math_utils.hpp"  // calculateRadiusFromMass, applyMovementWithBounds, etc.
+#include "agar_server/data_types.hpp"  // EntityType (→ shared/types.hpp → Vec2, etc.)
+#include "agar_server/result.hpp"      // Result<void> for Entity::update()
 #include <cstdint>
 #include <memory>
 
@@ -41,6 +59,13 @@ public:
     virtual Vec2 getPosition() const = 0;
     
     /**
+     * @brief Set the position of this entity
+     * @param pos New position in world coordinates
+     * @note Added to align with IEntity interface contract (ADR-005).
+     */
+    virtual void setPosition(const Vec2& pos) = 0;
+    
+    /**
      * @brief Get the radius of this entity for collision detection
      * @return Radius in world units
      */
@@ -51,6 +76,21 @@ public:
      * @return EntityType enumeration value
      */
     virtual EntityType getType() const = 0;
+    
+    /**
+     * @brief Check if this entity is in a valid state
+     * @return true if entity is valid and active
+     * @note Default returns true; subclasses may override.
+     */
+    virtual bool isValid() const { return true; }
+    
+    /**
+     * @brief Update entity state for one game tick
+     * @param delta_time Time elapsed since last update in seconds
+     * @return Result indicating success or error details
+     * @note Default is no-op; subclasses override for movement/physics.
+     */
+    virtual Result<void> update(float /*delta_time*/) { return Result<void>(); }
 };
 
 /**
@@ -111,7 +151,7 @@ public:
      * @brief Set the player's position with validation
      * @param pos New position
      */
-    void setPosition(Vec2 pos) { 
+    void setPosition(const Vec2& pos) override { 
         if (pos.isValid()) {
             position_ = pos; 
         }
@@ -249,7 +289,7 @@ public:
      * @brief Set the pellet's position (used for respawning)
      * @param pos New position
      */
-    void setPosition(Vec2 pos) { 
+    void setPosition(const Vec2& pos) override { 
         if (pos.isValid()) {
             position_ = pos; 
         }

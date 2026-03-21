@@ -159,19 +159,28 @@ void Connection::handleRead(const boost::system::error_code& error, size_t bytes
 }
 
 void Connection::processIncomingData() {
-    while (incomingBuffer_.size() >= sizeof(MessageHeader)) {
-        // Parse message header
-        MessageHeader header;
-        std::memcpy(&header, incomingBuffer_.data(), sizeof(MessageHeader));
-        
+    std::cout << "[DEBUG] processIncomingData: buffer size = " << incomingBuffer_.size() << std::endl;
+
+    while (incomingBuffer_.size() >= sizeof(ProtocolHeader)) {
+        // Parse message header (using ProtocolHeader - 3 bytes: type + length)
+        ProtocolHeader header;
+        std::memcpy(&header, incomingBuffer_.data(), sizeof(ProtocolHeader));
+
         // Convert from network byte order
+        uint16_t rawLength = header.length;
         header.length = networkToHost16(header.length);
-        
+
+        std::cout << "[DEBUG] Header parsed: type=" << static_cast<int>(header.type)
+                  << " rawLength=0x" << std::hex << rawLength
+                  << " convertedLength=" << std::dec << header.length << std::endl;
+
         // Validate header
         if (!validateMessageHeader(header)) {
+            std::cout << "[DEBUG] Header validation FAILED!" << std::endl;
             disconnect();
             return;
         }
+        std::cout << "[DEBUG] Header validation OK" << std::endl;
         
         // Check if we have the complete message
         if (incomingBuffer_.size() < header.length) {
@@ -639,26 +648,26 @@ void NetworkManager::handleNewConnection(std::shared_ptr<Connection> connection)
     // Connection will be authenticated when join request is received
 }
 
-void NetworkManager::handleMessage(std::shared_ptr<Connection> connection, 
+void NetworkManager::handleMessage(std::shared_ptr<Connection> connection,
                                   const std::vector<uint8_t>& message) {
-    if (message.size() < sizeof(MessageHeader)) {
+    if (message.size() < sizeof(ProtocolHeader)) {
         return;
     }
-    
-    // Parse message header
-    MessageHeader header;
-    std::memcpy(&header, message.data(), sizeof(MessageHeader));
+
+    // Parse message header (ProtocolHeader - 3 bytes: type + length)
+    ProtocolHeader header;
+    std::memcpy(&header, message.data(), sizeof(ProtocolHeader));
     header.length = networkToHost16(header.length);
-    
+
     // Validate message size
     if (header.length != message.size()) {
         connection->disconnect();
         return;
     }
-    
+
     // Handle different message types
     switch (header.type) {
-        case MessageType::JOIN_REQUEST: {
+        case ProtocolMessageType::JOIN_REQUEST: {
             if (message.size() == sizeof(JoinRequest)) {
                 JoinRequest request;
                 if (deserializeJoinRequest(message.data(), message.size(), request) > 0) {
@@ -667,8 +676,8 @@ void NetworkManager::handleMessage(std::shared_ptr<Connection> connection,
             }
             break;
         }
-        
-        case MessageType::INPUT: {
+
+        case ProtocolMessageType::INPUT: {
             if (message.size() == sizeof(Input)) {
                 Input input;
                 if (deserializeInput(message.data(), message.size(), input) > 0) {
@@ -677,7 +686,7 @@ void NetworkManager::handleMessage(std::shared_ptr<Connection> connection,
             }
             break;
         }
-        
+
         default:
             // Unknown message type, disconnect client
             connection->disconnect();

@@ -1,0 +1,104 @@
+# Docker ignore file for Agar-lite Game Server
+# Optimizes build context and reduces image size
+
+# Build artifacts
+build/
+build2/
+build3/
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Version control
+.git/
+.gitignore
+.gitattributes
+.github/
+
+# Documentation and markdown files
+*.md
+docs/
+README*
+CHANGELOG*
+LICENSE*
+
+# Test files and benchmarks
+tests/
+benchmarks/
+test_*
+*_test.*
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.log
+*.pid
+
+# Package manager files
+node_modules/
+package*.json
+yarn.lock
+
+# Python files
+__pycache__/
+*.py
+*.pyc
+*.pyo
+*.pyd
+.Python
+pip-log.txt
+
+# Scripts (not needed in container)
+scripts/
+*.sh
+*.bat
+*.ps1
+
+# Configuration templates (use specific files instead)
+*.template
+
+# Development tools
+.clang-format
+.clang-tidy
+sonar-project.properties
+.sonarqube/
+
+# Kubernetes and deployment files
+k8s/
+helm/
+terraform/
+*.yaml
+*.yml
+
+# Performance and profiling data
+*.prof
+*.trace
+performance-baseline.json
+
+# Certificates (will be mounted or provided separately)
+certs/*.pem
+certs/*.key
+certs/*.crt
+
+# Session and summary files
+SESSION_*.md
+*_SUMMARY.md
+*_COMPLETE.md
+PRODUCTION_READY.md
+
+# Kiro specs and configuration
+.kiro/
+.claude/

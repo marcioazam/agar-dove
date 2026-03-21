@@ -9,8 +9,8 @@
 
 #pragma once
 
-#include "../src/network/protocol/protocol.hpp"
-#include "../../include/agar_server/vec2.hpp"
+#include "network/protocol/protocol.hpp"
+#include "agar_server/vec2.hpp"
 #include <boost/asio.hpp>
 #include <boost/system/error_code.hpp>
 #include <memory>

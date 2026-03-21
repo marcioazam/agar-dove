@@ -13,8 +13,8 @@
 #include "entity_manager.hpp"
 #include "spatial_manager.hpp"
 #include "world_component_factory.hpp"
-#include "../../include/agar_server/interfaces.hpp"
-#include "../../include/agar_server/result.hpp"
+#include "agar_server/interfaces.hpp"
+#include "agar_server/result.hpp"
 #include <memory>
 #include <string>
 #include <vector>

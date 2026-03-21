@@ -1,4 +1,22 @@
+/**
+ * @file math.hpp
+ * @brief Client-side math utilities: interpolation, camera, coordinate transforms.
+ *
+ * Vec2 is imported from the canonical shared/types.hpp and aliased into the
+ * agar::math namespace for backward compatibility. Client code that previously
+ * used math::Vec2 continues to work unchanged.
+ *
+ * This file adds client-specific helpers that the server does not need:
+ *   - lerp / smoothstep interpolation
+ *   - Camera with smooth follow
+ *   - WorldTransform (world ↔ screen coordinates)
+ *   - InterpolationData for entity movement smoothing
+ *   - Angle / trigonometry utilities
+ */
+
 #pragma once
+
+#include "types.hpp"   // agar::Vec2, agar::constants::*
 
 #include <cmath>
 #include <algorithm>
@@ -7,125 +25,12 @@
 namespace agar {
 namespace math {
 
-// Mathematical constants
-static constexpr float PI = 3.14159265358979323846f;
-static constexpr float TWO_PI = 2.0f * PI;
-static constexpr float HALF_PI = PI / 2.0f;
-static constexpr float EPSILON = 1e-6f;
+// Re-export canonical Vec2 into the math namespace for backward compat.
+// Client code using math::Vec2 keeps compiling unchanged.
+using Vec2 = ::agar::Vec2;
 
-// 2D Vector structure
-struct Vec2 {
-    float x, y;
-    
-    Vec2() : x(0.0f), y(0.0f) {}
-    Vec2(float x_, float y_) : x(x_), y(y_) {}
-    
-    // Arithmetic operators
-    Vec2 operator+(const Vec2& other) const {
-        return Vec2(x + other.x, y + other.y);
-    }
-    
-    Vec2 operator-(const Vec2& other) const {
-        return Vec2(x - other.x, y - other.y);
-    }
-    
-    Vec2 operator*(float scalar) const {
-        return Vec2(x * scalar, y * scalar);
-    }
-    
-    Vec2 operator/(float scalar) const {
-        if (std::abs(scalar) < EPSILON) {
-            return Vec2(0.0f, 0.0f);
-        }
-        return Vec2(x / scalar, y / scalar);
-    }
-    
-    Vec2& operator+=(const Vec2& other) {
-        x += other.x;
-        y += other.y;
-        return *this;
-    }
-    
-    Vec2& operator-=(const Vec2& other) {
-        x -= other.x;
-        y -= other.y;
-        return *this;
-    }
-    
-    Vec2& operator*=(float scalar) {
-        x *= scalar;
-        y *= scalar;
-        return *this;
-    }
-    
-    // Comparison operators
-    bool operator==(const Vec2& other) const {
-        return std::abs(x - other.x) < EPSILON && std::abs(y - other.y) < EPSILON;
-    }
-    
-    bool operator!=(const Vec2& other) const {
-        return !(*this == other);
-    }
-    
-    // Vector operations
-    float length() const {
-        return std::sqrt(x * x + y * y);
-    }
-    
-    float lengthSquared() const {
-        return x * x + y * y;
-    }
-    
-    Vec2 normalized() const {
-        float len = length();
-        if (len > EPSILON) {
-            return Vec2(x / len, y / len);
-        }
-        return Vec2(0.0f, 0.0f);
-    }
-    
-    void normalize() {
-        float len = length();
-        if (len > EPSILON) {
-            x /= len;
-            y /= len;
-        } else {
-            x = y = 0.0f;
-        }
-    }
-    
-    float dot(const Vec2& other) const {
-        return x * other.x + y * other.y;
-    }
-    
-    float cross(const Vec2& other) const {
-        return x * other.y - y * other.x;
-    }
-    
-    Vec2 perpendicular() const {
-        return Vec2(-y, x);
-    }
-    
-    Vec2 rotated(float angle) const {
-        float cos_a = std::cos(angle);
-        float sin_a = std::sin(angle);
-        return Vec2(x * cos_a - y * sin_a, x * sin_a + y * cos_a);
-    }
-    
-    float angle() const {
-        return std::atan2(y, x);
-    }
-    
-    // Validation
-    bool isValid() const {
-        return !std::isnan(x) && !std::isnan(y) && 
-               !std::isinf(x) && !std::isinf(y);
-    }
-    
-    bool isZero() const {
-        return std::abs(x) < EPSILON && std::abs(y) < EPSILON;
-    }
-};
+// Re-export constants so existing math::PI, math::EPSILON etc. still work.
+using namespace ::agar::constants;
 
 // Utility functions
 
